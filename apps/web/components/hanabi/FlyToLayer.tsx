@@ -6,7 +6,9 @@ import type { HanabiView } from "@games/rules";
 import {
   boxInside,
   flyToEventsForTransition,
+  fitGhostInto,
   flyToFallbackSelector,
+  flyToOverflowSelector,
   flyToTargetSelector,
   ghostGeometry,
   type FlyToEvent,
@@ -90,7 +92,10 @@ function GhostCard({ ghost, onDone }: { ghost: Ghost; onDone: (ghost: Ghost) => 
 
 /** The exact landing tile for an event, if it exists and is visible (a
  * discard tile clipped out of the compact strip does not count), plus the
- * rect to fly to (the tile's, else the whole pile's). */
+ * rect to fly to. Panel round 2: with no exact tile, a discard aims at the
+ * "+N older" badge when the pile has overflowed, else the whole pile/stack;
+ * either way `el` is null and the caller fits the ghost INTO that rect
+ * (`fitGhostInto`) rather than scaling it up to fill it. */
 function resolveDestination(event: FlyToEvent): { el: HTMLElement | null; rect: DOMRect } | null {
   const fallback = document.querySelector<HTMLElement>(flyToFallbackSelector(event));
   const exact = document.querySelector<HTMLElement>(flyToTargetSelector(event));
@@ -99,6 +104,12 @@ function resolveDestination(event: FlyToEvent): { el: HTMLElement | null; rect: 
     const container =
       event.destination === "discard" && fallback !== null ? fallback.getBoundingClientRect() : null;
     if (container === null || boxInside(rect, container)) return { el: exact, rect };
+  }
+  const overflowSelector = flyToOverflowSelector(event);
+  const overflow = overflowSelector !== null ? document.querySelector<HTMLElement>(overflowSelector) : null;
+  if (overflow !== null) {
+    const rect = overflow.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) return { el: null, rect };
   }
   if (fallback === null) return null;
   return { el: null, rect: fallback.getBoundingClientRect() };
@@ -172,7 +183,8 @@ export function FlyToLayer({ game, reconnecting, dropOrigins }: FlyToLayerProps)
               el.style.visibility = "";
             });
           }
-          newGhosts.push({ key, event, geometry: ghostGeometry(from, dest.rect), destEl: dest.el });
+          const landing = dest.el !== null ? dest.rect : fitGhostInto(from, dest.rect);
+          newGhosts.push({ key, event, geometry: ghostGeometry(from, landing), destEl: dest.el });
         }
         if (newGhosts.length > 0) {
           setGhosts((prev) => [...prev, ...newGhosts]);

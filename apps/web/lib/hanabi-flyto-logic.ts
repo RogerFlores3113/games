@@ -64,6 +64,13 @@ export function flyToFallbackSelector(event: FlyToEvent): string {
     : '[data-testid="discard-pile"]';
 }
 
+/** Panel round 2: when a discard's own tile is not in the compact strip
+ * (the pile overflowed and the tile sits behind the "+N older" badge), the
+ * ghost lands on that badge instead of the whole pile. Stacks have none. */
+export function flyToOverflowSelector(event: FlyToEvent): string | null {
+  return event.destination === "discard" ? '[data-testid="discard-overflow"]' : null;
+}
+
 export interface GhostBox {
   left: number;
   top: number;
@@ -117,4 +124,29 @@ export function boxInside(inner: GhostBox, outer: GhostBox): boolean {
     inner.left + inner.width <= outer.left + outer.width + 1 &&
     inner.top + inner.height <= outer.top + outer.height + 1
   );
+}
+
+/**
+ * Panel round 2: the landing box when there is no exact tile to land on
+ * (the "+N older" badge or a whole pile/stack container). The ghost keeps
+ * the source card's aspect ratio, is centred in `container`, and never
+ * grows: its scale is at most 1, so a ghost can no longer balloon to the
+ * size of a whole container. A degenerate container leaves the ghost at its
+ * source size, centred on it.
+ */
+export function fitGhostInto(from: GhostBox, container: GhostBox): GhostBox {
+  const width = Math.max(1, from.width);
+  const height = Math.max(1, from.height);
+  const fit =
+    container.width > 0 && container.height > 0
+      ? Math.min(1, container.width / width, container.height / height)
+      : 1;
+  const w = width * fit;
+  const h = height * fit;
+  return {
+    left: container.left + (container.width - w) / 2,
+    top: container.top + (container.height - h) / 2,
+    width: w,
+    height: h,
+  };
 }
