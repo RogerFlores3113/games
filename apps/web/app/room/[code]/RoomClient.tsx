@@ -23,7 +23,7 @@ import {
 import { RefusalCard, type RefusalCardReason } from "../../../components/RefusalCard";
 import { JoinForm } from "../../../components/JoinForm";
 import { Lobby } from "../../../components/Lobby";
-import { BOARD_COMPONENTS, LOBBY_COMPONENTS } from "../../../components/game-ui";
+import { BOARD_COMPONENTS, CONNECTION_PROFILES, LOBBY_COMPONENTS } from "../../../components/game-ui";
 import { Button } from "../../../components/Button";
 import { DEV_PANEL_ENABLED } from "../../../lib/dev/dev-gate";
 
@@ -126,10 +126,20 @@ function ConnectedRoom({
   displayName: string;
   onJoinFailed: () => void;
 }) {
-  const { socket, reclaimSeat } = useRoomSocket({ code, displayName });
   const status = useRoomStore((state) => state.status);
   const refusalReason = useRoomStore((state) => state.refusalReason);
   const view = useRoomStore((state) => state.view);
+  // Opt-in per game, keyed by gameId like the boards. Unknown until the
+  // first view arrives, so the first connect always uses the defaults; the
+  // socket reads these through refs, so learning the game later never
+  // replaces a live socket.
+  const connectionProfile = view ? CONNECTION_PROFILES[view.gameId] : undefined;
+  const { socket, reclaimSeat, retryNow } = useRoomSocket({
+    code,
+    displayName,
+    reconnectCapMs: connectionProfile?.reconnectCapMs,
+    verifyOnResume: (connectionProfile?.verifyOnResume ?? false) && view?.status !== "lobby",
+  });
   const closeReason = useRoomStore((state) => state.closeReason);
   // D-11: guards against double-firing reclaimSeat on a double-click — reset
   // whenever we leave "superseded" so a tab superseded AGAIN later still has
@@ -302,6 +312,7 @@ function ConnectedRoom({
         onDeleteRoom={() => send({ type: "delete_room", actionId: nanoid() })}
         onRestartLobby={() => send({ type: "restart_lobby", actionId: nanoid() })}
         onKickVote={(targetSeatId, kick) => send({ type: "kick_vote", targetSeatId, kick })}
+        onRetryConnection={retryNow}
       />
       {devPanel}
     </>
