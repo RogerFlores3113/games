@@ -35,7 +35,7 @@ import { useDiscardDrag } from "./useDiscardDrag";
 import { useBoardZoom } from "./useBoardZoom";
 import { usePendingAction } from "./usePendingAction";
 import type { DropMeta } from "./useHandDrag";
-import { SENDING_LABEL, pendingActionFor } from "../../lib/hanabi-pending-action";
+import { SENDING_LABEL, pendingActionFor, type ActionRequestType } from "../../lib/hanabi-pending-action";
 import { useRoomStore } from "../../lib/room-store";
 
 export type HanabiActionRequest =
@@ -104,7 +104,11 @@ export function HanabiBoard({
     }
   }, [parsed]);
 
-  const audio = useHanabiAudio(game, reconnecting);
+  // Changes only on a real resync (the first view after a reconnect), never
+  // on a resume "verify" blip: the motion and sound baselines reset on it
+  // (D-29), so a live move right after a verify still flies and sounds.
+  const resyncEpoch = useRoomStore((state) => state.resyncEpoch);
+  const audio = useHanabiAudio(game, reconnecting, resyncEpoch);
   // What the player SEES of a reconnect (banner, own seat label) waits out a
   // one-round-trip resume check; input is off from the first instant.
   const showReconnecting = useDelayedFlag(reconnecting, RECONNECTING_INDICATOR_DELAY_MS);
@@ -234,31 +238,42 @@ export function HanabiBoard({
   // records (room-store's `actionError`); see usePendingAction for how a
   // move is confirmed, refused, timed out or lost to a dropped connection.
   const actionError = useRoomStore((state) => state.actionError);
+  // The type of the last request actually sent: an error frame is pinned on
+  // the move in flight only when that move was the last thing sent.
+  const lastSentTypeRef = useRef<ActionRequestType | null>(null);
   const pendingAction = usePendingAction({
     game,
     reconnecting,
+    showReconnecting,
+    resyncEpoch,
     ended,
     actionError,
+    lastSentTypeRef,
     onRejected: (given) => {
       if (given.cardId !== null) drag.dropOriginsRef.current.delete(given.cardId);
     },
+    // No reply in time: redial now (nothing is resent, D-06); the first
+    // fresh view after the reconnect decides the held move.
+    onStalled: onRetryConnection,
   });
   const inFlight = pendingAction.pending;
 
   // D-06: defense in depth — a click that slips past a disabled control
   // still never reaches onAction while the view is stale or the game ended.
-  // Panel r1: one play/discard/clue in flight at a time; a second waits
-  // (the drop zones and turn indicator say "Sending…"). Nothing is queued.
+  // Panel r1: one play/discard/clue in flight at a time; a second is
+  // dropped with a short notice saying why. Nothing is queued.
   function act(request: HanabiActionRequest, meta?: DropMeta): void {
     if (reconnecting || ended) return;
     const next = game !== null ? pendingActionFor(request, game, meta?.dropOffset ?? null) : null;
     if (next !== null) {
-      if (inFlight !== null) {
+      if (pendingAction.isInFlight()) {
         if (next.cardId !== null) drag.dropOriginsRef.current.delete(next.cardId);
+        pendingAction.nudgeStillSending();
         return;
       }
       pendingAction.begin(next);
     }
+    lastSentTypeRef.current = request.type;
     onAction(request);
   }
 
@@ -272,7 +287,7 @@ export function HanabiBoard({
   // pointer measurements through the current zoom factor from their very
   // first render.
   const boardZoom = useBoardZoom();
-  const drag = useHandDrag({ game, ctx, onDropRequest: act, zoom: boardZoom });
+  const drag = useHandDrag({ game, ctx, onDropRequest: act, zoom: boardZoom, resyncEpoch });
   const discardDrag = useDiscardDrag({ game, ctx, onDropRequest: act, zoom: boardZoom });
 
   // A new drag clears the last move's notice.
@@ -389,6 +404,11 @@ export function HanabiBoard({
 
   return (
     <main
+      data-testid="hanabi-board"
+      // The RAW reconnecting flag (input off from the first instant), for
+      // tests and tools: the banner and own seat label wait 400ms, so "no
+      // banner" does not mean "connected".
+      data-reconnecting={String(reconnecting)}
       className="table-backdrop relative flex min-h-screen flex-col gap-[3px] overflow-y-auto px-[length:var(--space-md)] py-0"
     >
       {/* 06.2-13: the gear trigger is absolutely positioned relative to this
@@ -492,7 +512,8 @@ export function HanabiBoard({
               youSeatId={view.youSeatId}
               connected={!showReconnecting && (view.youSeatId !== null ? isSeatConnected(view.seats, view.youSeatId) : true)}
               isYourTurn={game.isYourTurn && !ended}
-              turnText={inFlight !== null && !ended ? SENDING_LABEL : turnIndicatorText(game, view.seats, labelFor, ended)}
+              turnText={turnIndicatorText(game, view.seats, labelFor, ended)}
+              sending={inFlight !== null && !ended}
               justCluedIds={justCluedIds}
               disabled={controlsDisabled}
               onKeyAction={handleKeyAction}
@@ -516,7 +537,7 @@ export function HanabiBoard({
 
       <PhotoCredit credit={TABLE_IMAGE_CREDIT} theme="dark" />
 
-      <FlyToLayer game={game} reconnecting={reconnecting} dropOrigins={drag.dropOriginsRef} />
+      <FlyToLayer game={game} reconnecting={reconnecting} resyncEpoch={resyncEpoch} dropOrigins={drag.dropOriginsRef} />
 
       <SettingsModal
         open={settingsOpen}

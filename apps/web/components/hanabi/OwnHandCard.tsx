@@ -2,7 +2,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import type { CardFacts } from "../../lib/hanabi-visual-logic";
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
-import { CARD_LAYER } from "../../lib/hanabi-layers";
+import { BOARD_LAYER, CARD_LAYER } from "../../lib/hanabi-layers";
 import { CARD_DRAG_SCALE, CARD_SENDING_SCALE } from "../../lib/hanabi-pending-action";
 import { FireworkCardBack } from "./FireworkCard";
 import { OwnHintIndicator } from "./HintIndicator";
@@ -196,7 +196,7 @@ export function OwnHandCard({
         boxShadow: dragging ? "0 8px 24px 0 rgba(0, 0, 0, 0.5), " + tileShadow : tileShadow,
         touchAction: "none",
         transform: dragTransform,
-        zIndex: lifted || returning ? 50 : undefined,
+        zIndex: lifted || returning ? BOARD_LAYER.heldCard : undefined,
         pointerEvents: lifted ? "none" : undefined,
         // Own stacking context (lib/hanabi-layers.ts): the CARD_LAYER
         // z-indexes below order this tile's layers only.

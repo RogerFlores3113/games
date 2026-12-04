@@ -39,9 +39,47 @@ export type PendingActionRequest =
   | { type: "reorder" }
   | { type: "reorderDiscard" };
 
-/** With no confirming frame after this long while seated, the move is
- * treated as lost and the card goes back to the hand. */
+/** With no confirming frame after this long while seated, the socket is
+ * suspected (most often a half-open link the heartbeat has not caught yet):
+ * the card stays held, the player is told it is being checked, and the
+ * board asks the socket to redial at once. The fresh view after that
+ * reconnect decides the move. Nothing is resent (D-06). */
 export const PENDING_ACTION_TIMEOUT_MS = 8000;
+
+/** If the redial asked for at the timeout never happens (the socket stays
+ * open and seated, and still nothing confirms the move), the move is given
+ * up this long after the timeout and the card goes back to the hand. */
+export const PENDING_ACTION_GIVE_UP_MS = 8000;
+
+/** Every board request type `act()` can send. */
+export type ActionRequestType = PendingActionRequest["type"];
+
+/** Which request types carry an in-flight record (see `pendingActionFor`). */
+export function isTrackedRequestType(type: ActionRequestType | null): type is PendingActionKind {
+  return type === "play" || type === "discard" || type === "clue";
+}
+
+/**
+ * How the board treats an action-level `error` frame. Error frames carry no
+ * request id, so the frame is attributed by elimination:
+ * - "reject": a move is in flight, it was the last request sent, and the
+ *   frame carries a Hanabi rules code: it is that move's refusal.
+ * - "notice": nothing is in flight but the last request was a play,
+ *   discard or clue (e.g. a refusal that arrives after the move was given
+ *   up): the line is shown without touching any card.
+ * - "ignore": anything else. A refused reorder or reorderDiscard never
+ *   shows a notice (the next server frame already restores the order), and
+ *   an error without a rules code is never pinned on the player's move.
+ */
+export function classifyActionError(input: {
+  hasPending: boolean;
+  lastSentType: ActionRequestType | null;
+  gameErrorCode: string | null;
+}): "reject" | "notice" | "ignore" {
+  if (input.gameErrorCode === null) return "ignore";
+  if (!isTrackedRequestType(input.lastSentType)) return "ignore";
+  return input.hasPending ? "reject" : "notice";
+}
 
 /** The drop-zone reason and turn-indicator text while a move is in flight
  * (one move at a time: a second play/discard/clue waits for the answer). */
@@ -139,10 +177,27 @@ export function actionRejectedText(kind: PendingActionKind | null, gameErrorCode
   return reason !== undefined ? `Not accepted: ${reason}` : `The table didn't accept your ${noun}.`;
 }
 
-/** The notice shown when no confirming frame arrived in time. */
-export function actionTimedOutText(kind: PendingActionKind): string {
-  return `No reply to your ${KIND_NOUN[kind]}. Try again.`;
+/** The notice shown at the timeout, while the connection is re-checked
+ * (the card stays held). */
+export function actionStalledText(kind: PendingActionKind): string {
+  return `No reply yet. Checking your ${KIND_NOUN[kind]}…`;
 }
+
+/** The notice shown when the move is given up with no answer at all. It
+ * does not invite a blind retry: the move may still have landed. */
+export function actionTimedOutText(kind: PendingActionKind): string {
+  return `No reply to your ${KIND_NOUN[kind]}. Check the table before trying again.`;
+}
+
+/** Replaces a "checking" or "no reply" notice when the move turns out to
+ * have landed after all. */
+export function actionLateConfirmedText(kind: PendingActionKind): string {
+  return `Your ${KIND_NOUN[kind]} went through.`;
+}
+
+/** A second play/discard/clue while one is still in flight is dropped
+ * (D-06: nothing is queued); this says why nothing happened. */
+export const STILL_SENDING_TEXT = "Wait: your last move is still sending.";
 
 /** The notice shown the moment the connection drops with a move in flight. */
 export function actionConnectionLostText(kind: PendingActionKind): string {
@@ -155,4 +210,34 @@ export function actionAfterReconnectText(kind: PendingActionKind, confirmed: boo
   return confirmed
     ? `Reconnected. Your ${KIND_NOUN[kind]} went through.`
     : `Reconnected. Your ${KIND_NOUN[kind]} didn't reach the table.`;
+}
+
+export type PendingResolution =
+  | { outcome: "wait" }
+  | { outcome: "confirmed"; notice: string | null }
+  | { outcome: "lost"; notice: string };
+
+/**
+ * What one server view means for the move in flight.
+ * - `resynced`: this is the first view after a real reconnect (room-store's
+ *   `resyncEpoch` moved). It is authoritative and complete, so it decides
+ *   the move either way, and the notice says which.
+ * - Otherwise a live frame (or the end of a resume "verify", which brings no
+ *   frame at all) only ever confirms: a move not in it yet is still waiting.
+ *   `stalled` (the timeout already told the player it is being checked)
+ *   replaces that notice once the move shows up.
+ */
+export function resolvePendingOnView(
+  pending: PendingAction,
+  game: Pick<HanabiView, "history" | "yourSeatId" | "yourHand">,
+  options: { resynced: boolean; stalled: boolean },
+): PendingResolution {
+  const confirmed = isPendingActionConfirmed(pending, game);
+  if (options.resynced) {
+    return confirmed
+      ? { outcome: "confirmed", notice: actionAfterReconnectText(pending.kind, true) }
+      : { outcome: "lost", notice: actionAfterReconnectText(pending.kind, false) };
+  }
+  if (!confirmed) return { outcome: "wait" };
+  return { outcome: "confirmed", notice: options.stalled ? actionLateConfirmedText(pending.kind) : null };
 }

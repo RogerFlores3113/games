@@ -4,9 +4,15 @@ import {
   actionAfterReconnectText,
   actionConnectionLostText,
   actionRejectedText,
+  actionLateConfirmedText,
+  actionStalledText,
   actionTimedOutText,
+  classifyActionError,
   isPendingActionConfirmed,
+  isTrackedRequestType,
+  STILL_SENDING_TEXT,
   pendingActionFor,
+  resolvePendingOnView,
   type PendingAction,
 } from "./hanabi-pending-action";
 
@@ -147,9 +153,79 @@ describe("notice copy", () => {
   });
 
   it("words the timeout, the drop and the after-reconnect outcome", () => {
-    expect(actionTimedOutText("play")).toBe("No reply to your play. Try again.");
+    expect(actionStalledText("play")).toBe("No reply yet. Checking your play…");
+    expect(actionTimedOutText("play")).toBe("No reply to your play. Check the table before trying again.");
+    expect(actionLateConfirmedText("discard")).toBe("Your discard went through.");
+    expect(STILL_SENDING_TEXT).toBe("Wait: your last move is still sending.");
     expect(actionConnectionLostText("discard")).toBe("Connection dropped. Checking your discard…");
     expect(actionAfterReconnectText("play", true)).toBe("Reconnected. Your play went through.");
     expect(actionAfterReconnectText("clue", false)).toBe("Reconnected. Your clue didn't reach the table.");
+  });
+});
+
+describe("classifyActionError", () => {
+  it("rejects the in-flight move only when it was the last request and the error carries a rules code", () => {
+    expect(classifyActionError({ hasPending: true, lastSentType: "play", gameErrorCode: "not_your_turn" })).toBe("reject");
+    expect(classifyActionError({ hasPending: true, lastSentType: "clue", gameErrorCode: "no_clue_tokens" })).toBe("reject");
+  });
+
+  it("never pins a refused reorder or regroup on the move, and shows nothing for it", () => {
+    for (const lastSentType of ["reorder", "reorderDiscard"] as const) {
+      expect(classifyActionError({ hasPending: true, lastSentType, gameErrorCode: "card_not_in_hand" })).toBe("ignore");
+      expect(classifyActionError({ hasPending: false, lastSentType, gameErrorCode: "card_not_in_hand" })).toBe("ignore");
+    }
+  });
+
+  it("ignores an error without a rules code, or before anything was sent", () => {
+    expect(classifyActionError({ hasPending: true, lastSentType: "play", gameErrorCode: null })).toBe("ignore");
+    expect(classifyActionError({ hasPending: false, lastSentType: null, gameErrorCode: "not_your_turn" })).toBe("ignore");
+  });
+
+  it("shows a late refusal of a play/discard/clue with nothing in flight as a notice only", () => {
+    expect(classifyActionError({ hasPending: false, lastSentType: "discard", gameErrorCode: "discard_at_max_clues" })).toBe(
+      "notice",
+    );
+  });
+
+  it("tracks only play, discard and clue", () => {
+    expect(isTrackedRequestType("play")).toBe(true);
+    expect(isTrackedRequestType("discard")).toBe(true);
+    expect(isTrackedRequestType("clue")).toBe(true);
+    expect(isTrackedRequestType("reorder")).toBe(false);
+    expect(isTrackedRequestType("reorderDiscard")).toBe(false);
+    expect(isTrackedRequestType(null)).toBe(false);
+  });
+});
+
+describe("resolvePendingOnView", () => {
+  const pending: PendingAction = { kind: "play", cardId: "c1", targetSeatId: null, baseHistoryLength: 0, dropOffset: null };
+  const waiting = { history: [], yourSeatId: "me", yourHand: [{ id: "c1" }] } as unknown as HanabiView;
+  const landed = { history: [], yourSeatId: "me", yourHand: [] } as unknown as HanabiView;
+
+  it("a live frame without the move keeps waiting, with no notice", () => {
+    expect(resolvePendingOnView(pending, waiting, { resynced: false, stalled: false })).toEqual({ outcome: "wait" });
+    expect(resolvePendingOnView(pending, waiting, { resynced: false, stalled: true })).toEqual({ outcome: "wait" });
+  });
+
+  it("a live confirmation is silent, unless the player was told it was being checked", () => {
+    expect(resolvePendingOnView(pending, landed, { resynced: false, stalled: false })).toEqual({
+      outcome: "confirmed",
+      notice: null,
+    });
+    expect(resolvePendingOnView(pending, landed, { resynced: false, stalled: true })).toEqual({
+      outcome: "confirmed",
+      notice: "Your play went through.",
+    });
+  });
+
+  it("the first view after a real reconnect decides the move either way", () => {
+    expect(resolvePendingOnView(pending, landed, { resynced: true, stalled: false })).toEqual({
+      outcome: "confirmed",
+      notice: "Reconnected. Your play went through.",
+    });
+    expect(resolvePendingOnView(pending, waiting, { resynced: true, stalled: true })).toEqual({
+      outcome: "lost",
+      notice: "Reconnected. Your play didn't reach the table.",
+    });
   });
 });

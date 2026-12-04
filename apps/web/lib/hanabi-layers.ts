@@ -32,8 +32,14 @@ export const CARD_LAYER = {
 
 export const BOARD_LAYER = {
   chrome: 10,
+  /** The viewer's own card while it is lifted, held mid-send, or sliding
+   * home after a refusal: above chrome and the drop-zone labels, below the
+   * popover, the fly-to ghosts and every overlay. */
+  heldCard: 19,
   popover: 20,
   flyTo: 20,
+  /** The one-line note about the viewer's last move, above the own hand. */
+  notice: 21,
   overlay: 25,
   settings: 30,
 } as const;

@@ -169,6 +169,28 @@ describe("hanabi-layers", () => {
     expect(settingsZ).toBeGreaterThan(endZ);
   });
 
+  it("the held own card and the move notice stay below the end and discard overlays", () => {
+    expect(BOARD_LAYER.heldCard).toBeGreaterThan(BOARD_LAYER.chrome);
+    expect(BOARD_LAYER.heldCard).toBeLessThan(BOARD_LAYER.overlay);
+    expect(BOARD_LAYER.notice).toBeLessThan(BOARD_LAYER.overlay);
+
+    const held = renderToStaticMarkup(
+      createElement(OwnHandCard, {
+        facts: RED_CLUED,
+        slotNumber: 1,
+        justClued: false,
+        disabled: false,
+        onKeyAction: () => {},
+        dragging: false,
+        dragOffset: null,
+        onPointerDown: () => {},
+        hintsVisible: false,
+        sending: true,
+      }),
+    );
+    expect(zIndexOf(held, "own-hand-slot-1")).toBe(BOARD_LAYER.heldCard);
+  });
+
   it("the clue popover's z-20 class matches BOARD_LAYER.popover", () => {
     const markup = renderToStaticMarkup(
       createElement(CluePopover, {

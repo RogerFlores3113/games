@@ -3,6 +3,8 @@ import type { Clue, HanabiCardView, HanabiView, Variant } from "@games/rules";
 import { shiftOffsetsForDrag } from "../../lib/hanabi-drag-logic";
 import type { ActionContext } from "../../lib/hanabi-visual-logic";
 import { NOTE_ROW_PX } from "../../lib/layout-budget";
+import { BOARD_LAYER } from "../../lib/hanabi-layers";
+import { SENDING_LABEL } from "../../lib/hanabi-pending-action";
 import { NoteBox } from "./NoteBox";
 import { CARD_WIDTH, OwnHandCard } from "./OwnHandCard";
 import { TeammateCard } from "./TeammateCard";
@@ -158,6 +160,11 @@ export interface OwnHandProps {
   connected: boolean;
   isYourTurn: boolean;
   turnText: string;
+  /** Panel r2: the viewer's own move is in flight. The turn indicator keeps
+   * its text (it still answers "whose turn is it?", and tests read it) and
+   * shows the in-flight state through `data-sending`, a dimmed pill and a
+   * small separate "Sending…" label beside it. */
+  sending?: boolean;
   justCluedIds: ReadonlySet<string>;
   disabled: boolean;
   /** HAND-02 (owner request, 2026-09-19): the P/D keyboard fallback for a
@@ -216,6 +223,7 @@ export function OwnHand({
   connected,
   isYourTurn,
   turnText,
+  sending = false,
   justCluedIds,
   disabled,
   onKeyAction,
@@ -264,8 +272,9 @@ export function OwnHand({
           key={notice.id}
           role="status"
           data-testid="action-notice"
-          className="action-notice pointer-events-none absolute z-30 whitespace-nowrap rounded px-[length:var(--space-sm)] text-[length:var(--text-label)] font-semibold"
+          className="action-notice pointer-events-none absolute whitespace-nowrap rounded px-[length:var(--space-sm)] text-[length:var(--text-label)] font-semibold"
           style={{
+            zIndex: BOARD_LAYER.notice,
             bottom: "calc(100% + 4px)",
             left: "50%",
             transform: "translateX(-50%)",
@@ -282,6 +291,7 @@ export function OwnHand({
         <p
           data-testid="turn-indicator"
           data-your-turn={String(isYourTurn)}
+          data-sending={String(sending)}
           className={
             isYourTurn
               ? "rounded px-[length:var(--space-sm)] text-[length:var(--text-label)] font-semibold"
@@ -293,12 +303,23 @@ export function OwnHand({
                   backgroundColor: "var(--color-turn)",
                   color: "var(--color-bg)",
                   lineHeight: "var(--text-label--line-height)",
+                  opacity: sending ? 0.55 : 1,
+                  transition: "opacity 150ms ease-out",
                 }
               : { color: "var(--color-text-muted)", lineHeight: "var(--text-body--line-height)" }
           }
         >
           {turnText}
         </p>
+        {sending && (
+          <span
+            data-testid="sending-label"
+            className="text-[length:var(--text-label)] font-semibold"
+            style={{ color: "var(--color-text-muted)", lineHeight: "var(--text-label--line-height)" }}
+          >
+            {SENDING_LABEL}
+          </span>
+        )}
         <span
           className="text-[length:var(--text-label)] font-semibold"
           style={{ color: "var(--color-text-muted)", lineHeight: "var(--text-label--line-height)" }}
