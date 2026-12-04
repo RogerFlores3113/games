@@ -18,6 +18,10 @@ import { FuseTokenArt } from "./FuseTokenArt";
 export interface TokenColumnProps {
   clueTokens: number;
   fusesRemaining: number;
+  /** D-29: while the socket is degraded the view is stale, so the fuse
+   * baseline resets and a fuse lost during an outage never flares on the
+   * resync (panel round 2, same rule as the fly-to and misplay mark). */
+  reconnecting?: boolean;
 }
 
 const CLUE_RUN_HEIGHT_PX = tokenRunHeightPx(MAX_CLUE_TOKENS, CLUE_TOKEN_COLUMNS);
@@ -53,10 +57,12 @@ const FUSE_RUN_HEIGHT_PX = tokenRunHeightPx(MAX_FUSE_TOKENS, 1);
  * `.anim-fuse-lost` (globals.css: a red flare that shrinks away) for
  * `FUSE_LOST_FLASH_MS`, then renders empty again — the slot's resting state
  * is still exactly D-19's "removed, never left behind". The first render
- * (refresh, reconnect) never flashes. The flaring token carries its own
+ * (refresh) never flashes, and neither does the first view after a
+ * reconnect: the baseline is dropped while `reconnecting` is true and
+ * re-taken from the resynced count. The flaring token carries its own
  * testid, so `fuse-token` still counts only the fuses that remain.
  */
-export function TokenColumn({ clueTokens, fusesRemaining }: TokenColumnProps) {
+export function TokenColumn({ clueTokens, fusesRemaining, reconnecting = false }: TokenColumnProps) {
   const clueSlotsFilled = Math.max(0, Math.min(clueTokens, MAX_CLUE_TOKENS));
   const fuseSlotsFilled = Math.max(0, Math.min(fusesRemaining, MAX_FUSE_TOKENS));
 
@@ -74,6 +80,10 @@ export function TokenColumn({ clueTokens, fusesRemaining }: TokenColumnProps) {
   // Same "timer in a ref, not the effect's cleanup" shape as Table.tsx's
   // stack flash (WR-01), so a frame inside the window cannot cancel it.
   useEffect(() => {
+    if (reconnecting) {
+      prevFusesRef.current = null;
+      return;
+    }
     const prev = prevFusesRef.current;
     prevFusesRef.current = fuseSlotsFilled;
     const slots = lostFuseSlots(prev, fuseSlotsFilled);
@@ -84,7 +94,7 @@ export function TokenColumn({ clueTokens, fusesRemaining }: TokenColumnProps) {
       lostClearTimerRef.current = null;
       setLostSlots(new Set());
     }, FUSE_LOST_FLASH_MS);
-  }, [fuseSlotsFilled]);
+  }, [fuseSlotsFilled, reconnecting]);
 
   return (
     <div
