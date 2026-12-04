@@ -7,30 +7,13 @@ import { startTwoPlayerGame } from "./helpers";
 // test and the two pages read from).
 
 test.describe("photo credit (CC BY attribution)", () => {
-  test("the Hanabi start page shows the Settlers of Catan credit with correct links", async ({ page }) => {
+  // 2026-12 polish pass: the Hanabi start page moved off the CC BY-SA
+  // board-game photo onto the project-made pixel-art fireworks night
+  // (FestivalStart), which needs no attribution, so it shows no credit.
+  test("the Hanabi start page shows no photo credit (its pixel-art backdrop is project-made)", async ({ page }) => {
     await page.goto("/hanabi/start");
-
-    const credit = page.getByTestId("photo-credit");
-    await expect(credit).toBeVisible();
-    await expect(credit).toContainText("Settlers of Catan completed");
-    await expect(credit).toContainText("Fritzmann2002");
-    await expect(credit).toContainText("CC BY-SA 4.0");
-
-    const titleLink = credit.getByRole("link", { name: "Settlers of Catan completed" });
-    await expect(titleLink).toHaveAttribute(
-      "href",
-      "https://commons.wikimedia.org/wiki/File:Settlers_of_Catan_completed.jpg",
-    );
-    await expect(titleLink).toHaveAttribute("target", "_blank");
-    await expect(titleLink).toHaveAttribute("rel", "noopener noreferrer");
-
-    const licenseLink = credit.getByRole("link", { name: "CC BY-SA 4.0" });
-    await expect(licenseLink).toHaveAttribute(
-      "href",
-      "https://creativecommons.org/licenses/by-sa/4.0/",
-    );
-    await expect(licenseLink).toHaveAttribute("target", "_blank");
-    await expect(licenseLink).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
+    await expect(page.getByTestId("photo-credit")).toHaveCount(0);
   });
 
   test("room page shows the Hong Kong firework show credit with correct links", async ({ page, browser }) => {

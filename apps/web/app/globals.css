@@ -1041,3 +1041,190 @@ body.expedition-gloves :is(input:not([type="checkbox"]):not([type="radio"]), tex
     animation: none;
   }
 }
+
+/* ==========================================================================
+ * BEGIN Hanabi start page: festival theme (2026-12 polish pass)
+ *
+ * `components/start/FestivalStart.tsx` and `HanabiCreateSettings.tsx`. The
+ * Hanabi create page used to be ClassicStart's light panel on a daylight
+ * board-game photo, which clashed with the dark lobby and table it leads
+ * into. This gives it the home tile's own pixel-art fireworks night
+ * (`hanabi-fireworks-pixel.png`, project-made, no photo credit needed) and
+ * a dark panel. ClassicStart and its `.landing-backdrop` are unchanged.
+ * Colours are theme tokens; the rgba() literals are --color-bg /
+ * --color-surface / --color-festival-gold at partial opacity, the same
+ * documented exception the backdrops above use (no hex outside @theme).
+ * ========================================================================== */
+.festival-backdrop {
+  background-color: var(--color-bg);
+  background-image:
+    radial-gradient(ellipse 70% 60% at 50% 55%, rgba(11, 15, 26, 0.55) 0%, rgba(11, 15, 26, 0.85) 100%),
+    linear-gradient(rgba(11, 15, 26, 0.2), rgba(11, 15, 26, 0.6)),
+    url("/backgrounds/hanabi-fireworks-pixel.png");
+  background-size: cover;
+  background-position: center top;
+  background-attachment: fixed;
+  image-rendering: pixelated;
+  color: var(--color-text);
+  color-scheme: dark;
+}
+
+.festival-back {
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-underline-offset: 4px;
+}
+.festival-back:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+.festival-back:focus-visible {
+  outline: 2px solid var(--color-festival-gold);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.festival-kicker {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.festival-title {
+  font-family: var(--font-festive), var(--font-sans);
+  font-size: clamp(48px, 7vw, 72px);
+  line-height: 1.05;
+  background: linear-gradient(95deg, var(--color-festival-gold) 0%, var(--color-festival-pink) 55%, var(--color-festival-sky) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(11, 15, 26, 0.9)) drop-shadow(0 0 18px rgba(244, 114, 182, 0.35));
+}
+
+.festival-lede {
+  max-width: 34ch;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--color-text);
+  text-shadow: 0 1px 2px rgba(11, 15, 26, 0.9);
+}
+
+.festival-panel {
+  padding: var(--space-lg);
+  border-radius: 20px;
+  background: rgba(20, 26, 46, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.festival-label {
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: var(--text-label--line-height);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.festival-input {
+  border-radius: 10px;
+  padding: var(--space-sm) var(--space-sm);
+  font-size: var(--text-body);
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
+}
+.festival-input:focus-visible {
+  outline: 2px solid var(--color-festival-gold);
+  outline-offset: 2px;
+}
+
+.festival-error {
+  font-size: var(--text-label);
+  color: var(--color-destructive);
+}
+
+/* The variant picker: three cards, the checked one lit in festival gold.
+ * Styled from `:has(:checked)` so it works before hydration (D-17). */
+.festival-variant {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-sm) var(--space-xs);
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+.festival-variant:hover {
+  border-color: var(--color-text-muted);
+}
+.festival-variant:has(:checked) {
+  border-color: var(--color-festival-gold);
+  background-color: var(--color-bg);
+  box-shadow: 0 0 0 1px var(--color-festival-gold), 0 0 18px rgba(245, 185, 66, 0.18);
+}
+.festival-variant:has(:focus-visible) {
+  outline: 2px solid var(--color-festival-gold);
+  outline-offset: 2px;
+}
+.festival-variant-name {
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: var(--text-body--line-height);
+  color: var(--color-text);
+}
+.festival-variant:has(:checked) .festival-variant-name {
+  color: var(--color-festival-gold);
+}
+.festival-variant-blurb {
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  color: var(--color-text-muted);
+}
+
+.festival-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 28px;
+  border-radius: 999px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-home-ink);
+  background: var(--color-festival-gold);
+  box-shadow: 0 0 0 4px rgba(245, 185, 66, 0.22), 0 10px 30px rgba(245, 185, 66, 0.3);
+  cursor: pointer;
+  transition: filter 150ms ease-out, transform 150ms ease-out;
+}
+.festival-button:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.festival-button:focus-visible {
+  outline: 3px solid var(--color-text);
+  outline-offset: 3px;
+}
+.festival-button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festival-variant,
+  .festival-button {
+    transition: none;
+  }
+  .festival-button:hover:not(:disabled) {
+    transform: none;
+  }
+}
+/* END Hanabi start page: festival theme
+ * ========================================================================== */

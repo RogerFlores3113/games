@@ -27,7 +27,11 @@ export interface ImageCredit {
   licenseUrl: string;
 }
 
-/** Landing page background — `.landing-backdrop` in `app/globals.css`. */
+/** `ClassicStart`'s background — `.landing-backdrop` in `app/globals.css`.
+ * Since the 2026-12 polish pass no catalogued game routes to ClassicStart
+ * (Hanabi's start page is `FestivalStart`, whose pixel-art backdrop is
+ * project-made and needs no credit), so this credit only shows again if a
+ * future game uses ClassicStart. */
 export const LANDING_IMAGE_CREDIT: ImageCredit = {
   id: "board-game-night",
   title: "Settlers of Catan completed",
