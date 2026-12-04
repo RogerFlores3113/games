@@ -121,14 +121,40 @@ export interface FireworkCardBackProps {
 }
 
 /**
+ * Pixel-art card-back assets, authored at exactly half of each size the
+ * board renders a back at, so `image-rendering: pixelated` scales them by a
+ * clean integer 2x: 44x50 for the 88x100 own hand, 32x39 for the 64x78
+ * teammate/spectator backs, 10x14 for the 20x28 deck counter. Same design
+ * at every size: a light frame line, a dark bevel, the inset picture-frame
+ * mat line and an empty navy interior (owner override 06.1-07, "tile-like",
+ * "like a picture frame", nothing drawn inside). The art carries no
+ * identity: one asset per render SIZE, never per card.
+ */
+export const CARD_BACK_ASSETS = [
+  { minWidth: 80, src: "/hanabi/card-back-44x50.png" },
+  { minWidth: 40, src: "/hanabi/card-back-32x39.png" },
+  { minWidth: 0, src: "/hanabi/card-back-10x14.png" },
+] as const;
+
+export function cardBackAssetForWidth(width: number): string {
+  return (CARD_BACK_ASSETS.find((asset) => width >= asset.minWidth) ?? CARD_BACK_ASSETS[2]).src;
+}
+
+/**
  * D-10: a single neutral card back — no suit/rank/facts props at all
  * (structural guarantee: this component cannot leak identity because it
  * receives none). Markup is deterministic/byte-identical across renders.
+ *
+ * The pixel-art PNG (CARD_BACK_ASSETS) paints over the CARD_BACK_ART SVG,
+ * which stays underneath as the fallback while the image loads or if it
+ * fails to load. Small backs (the 20x28 deck counter) use a 2px corner
+ * radius so the square frame's corners are not clipped away.
  */
 export function FireworkCardBack({ width, height }: FireworkCardBackProps) {
+  const src = cardBackAssetForWidth(width);
   return (
     <span
-      className="relative inline-block overflow-hidden rounded-md"
+      className={"relative inline-block overflow-hidden " + (width >= 40 ? "rounded-md" : "rounded-[2px]")}
       style={{ width, height, backgroundColor: "transparent" }}
     >
       {/* UAT gap 26: `preserveAspectRatio="none"` maps the normalized 0..100
@@ -148,6 +174,17 @@ export function FireworkCardBack({ width, height }: FireworkCardBackProps) {
           <path key={index} d={layer.d} fill={layer.fillVar} opacity={layer.opacity} fillRule={layer.fillRule} />
         ))}
       </svg>
+      <span
+        aria-hidden="true"
+        data-card-back-art=""
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage: `url("${src}")`,
+          backgroundSize: "100% 100%",
+          backgroundRepeat: "no-repeat",
+          imageRendering: "pixelated",
+        }}
+      />
     </span>
   );
 }
