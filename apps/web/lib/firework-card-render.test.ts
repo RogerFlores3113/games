@@ -83,9 +83,14 @@ describe("firework-card-render", () => {
     expect(countOccurrences(markup, "<path")).toBe(3);
     expect(countOccurrences(markup, 'fill-rule="evenodd"')).toBe(2);
     expect(markup).toContain("var(--color-bg)");
-    expect(countOccurrences(markup, "var(--color-border)")).toBe(2);
+    // 2026-12 polish pass: the two frame lines moved from --color-border
+    // (about 1.4:1 on --color-bg, invisible) to --color-text-muted at partial
+    // opacity, the outer edge stronger than the inner mat.
+    expect(countOccurrences(markup, "var(--color-text-muted)")).toBe(2);
+    expect(markup).toContain('opacity="0.7"');
+    expect(markup).toContain('opacity="0.45"');
+    expect(markup).not.toContain("var(--color-border)");
     expect(markup).not.toContain("var(--color-card-glow)");
-    expect(markup).not.toContain("var(--color-text-muted)");
   });
 
   it("FireworkCard.tsx source contains no hex colour literal", () => {

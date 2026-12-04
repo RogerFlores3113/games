@@ -1,5 +1,6 @@
 import type { CardFacts } from "../../lib/hanabi-visual-logic";
 import { hintDisplayFor } from "../../lib/hanabi-hint-logic";
+import { CARD_LAYER } from "../../lib/hanabi-layers";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
 import { SuitGlyph } from "./SuitGlyph";
 
@@ -25,6 +26,27 @@ const RING_PX = 3;
  * right, which reads as two separate marks rather than one ring. */
 const RING_START_DEG = 270;
 
+/** Horizontal room the glyph chip keeps clear of the tile edges (its own
+ * inset plus padding on both sides). */
+const GLYPH_CHIP_INSET_PX = 12;
+const GLYPH_GAP_PX = 2;
+const GLYPH_CHIP_TOP_PX = 3;
+
+/**
+ * Pixel size for each clued-colour glyph on a tile `width` px wide carrying
+ * `count` glyphs: 20% of the card width (18px on an 88px own-hand card,
+ * 13px on a 64px teammate card), never below 10px, and shrunk so a
+ * row of several glyphs (keep-hints on, e.g. a rainbow tile touched by
+ * several colours) still fits inside the tile instead of being clipped.
+ * Exported for its unit test.
+ */
+export function hintGlyphSizeFor(width: number, count: number): number {
+  const base = Math.max(10, Math.round(width * 0.2));
+  if (count <= 1) return base;
+  const fit = Math.floor((width - GLYPH_CHIP_INSET_PX - GLYPH_GAP_PX * (count - 1)) / count);
+  return Math.max(10, Math.min(base, fit));
+}
+
 /**
  * D-01..D-07 (HINT-01..04): replaces the deleted automatic clue-mark pip
  * rows.
@@ -36,7 +58,8 @@ const RING_START_DEG = 270;
  *   `--color-card-glow` luminosity colour, which this file never
  *   references. The colourblind-safe non-colour marker (a faint suit
  *   glyph, D-04) is kept alongside the ring so colour is never the sole
- *   carrier.
+ *   carrier. (It was faint, 12px at 35% opacity; it is now a full-opacity
+ *   glyph on a dark chip so a colourblind player can actually read it.)
  * - Gap 33: there is no translucent colour wash across the tile face
  *   anymore — the ring is the entire highlight; it paints no fill.
  * - Gap 35: the Phase 6 luminosity frame (`data-luminosity`,
@@ -119,7 +142,10 @@ function HintOverlay({ facts, visible, width, height, testId, accumulate = false
       data-testid={testId}
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-md"
-      style={{ width, height }}
+      // Above the card art and the tile-colour tint (lib/hanabi-layers.ts):
+      // without an explicit z-index this overlay painted UNDER a teammate
+      // card's z-indexed art, hiding the clue ring entirely.
+      style={{ width, height, zIndex: CARD_LAYER.hint }}
     >
       {suit !== null && (
         <>
@@ -146,15 +172,32 @@ function HintOverlay({ facts, visible, width, height, testId, accumulate = false
               style={gradientRingStyle}
             />
           )}
-          {/* One faint glyph per clued colour, in the same oldest-first
-              order as the arcs, so colour is never the sole carrier of a
-              retained clue (D-04). */}
+          {/* One glyph per clued colour, in the same oldest-first order as
+              the arcs, so colour is never the sole carrier of a retained
+              clue (D-04). The glyph used to be 12px at 35% opacity, which
+              left a red-green colourblind player reading the ring hue
+              alone; it is now drawn at full opacity, sized to the card, on
+              a dark chip, so the suit SHAPE carries the clue. Facts only:
+              these are the colours the clue itself named. */}
           <span
-            className="absolute flex items-center gap-[2px] rounded-full"
-            style={{ top: "var(--space-xs)", left: "var(--space-xs)", opacity: 0.35 }}
+            data-testid="hint-color-glyphs"
+            className="absolute flex items-center rounded-full"
+            // Top-centre: the one spot no burst layout uses (D-09 puts
+            // bursts in the corners and the centre), so on a teammate's
+            // face-up card the chip never hides a burst and the rank count
+            // stays readable.
+            style={{
+              top: GLYPH_CHIP_TOP_PX,
+              left: "50%",
+              transform: "translateX(-50%)",
+              gap: GLYPH_GAP_PX,
+              padding: 2,
+              backgroundColor: "var(--color-bg)",
+              boxShadow: "0 0 0 1px var(--color-border)",
+            }}
           >
             {colorHints.map((hinted) => (
-              <SuitGlyph key={hinted} suit={hinted} size={12} />
+              <SuitGlyph key={hinted} suit={hinted} size={hintGlyphSizeFor(width, colorHints.length)} />
             ))}
           </span>
         </>

@@ -5,6 +5,7 @@ import { disabledReasonFor, type ActionContext } from "../../lib/hanabi-visual-l
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
+import { CARD_LAYER } from "../../lib/hanabi-layers";
 import { CluePopover } from "./CluePopover";
 import { FireworkCardBack, FireworkCardFace } from "./FireworkCard";
 import { TeammateHintIndicator } from "./HintIndicator";
@@ -149,6 +150,10 @@ export function TeammateCard({
           border: tileBorder,
           boxShadow: tileShadow,
           cursor: card.hidden ? "default" : "pointer",
+          // The tile is its own stacking context (lib/hanabi-layers.ts), so
+          // the art/tint/hint/pulse z-indexes below only order the tile's
+          // own layers and never paint over the board's overlays.
+          isolation: "isolate",
         }}
       >
         {!card.hidden ? (
@@ -167,7 +172,7 @@ export function TeammateCard({
           // `inline-flex` (matching every other FireworkCardFace/Back call
           // site in Table.tsx/DiscardOverlay.tsx, which never had this bug)
           // makes the card the flex item directly, with no baseline gap.
-          <span data-testid="card-identity" className="relative z-10 inline-flex">
+          <span data-testid="card-identity" className="relative inline-flex" style={{ zIndex: CARD_LAYER.art }}>
             <FireworkCardFace suit={card.suit} rank={card.rank} width={CARD_WIDTH} height={CARD_HEIGHT} exposeSuit />
             {/* WR-03: the rank is part of the accessible name ("Red 3") —
                 FireworkCardFace's exposeSuit-gated title/aria-label already
@@ -179,7 +184,7 @@ export function TeammateCard({
           // An unseated viewer (spectator-shaped RoomView, no seat of their
           // own) gets the neutral card back here in place of the burst face.
           // Same `inline-flex` fix as the face-up branch above (UAT gap 29).
-          <span className="relative z-10 inline-flex">
+          <span className="relative inline-flex" style={{ zIndex: CARD_LAYER.art }}>
             <FireworkCardBack width={CARD_WIDTH} height={CARD_HEIGHT} />
           </span>
         )}
@@ -195,12 +200,15 @@ export function TeammateCard({
             production FlyToLayer.tsx's fly-to-source-rect lookup) prefix-
             match that exact string to find the card's own tile element; a
             testid starting with it would silently double-match and corrupt
-            both. */}
+            both.
+            The hint overlay and the clue pulse below carry higher z-indexes
+            still (CARD_LAYER in lib/hanabi-layers.ts), so a teammate's clue
+            ring is drawn ON the card rather than hidden under its art. */}
         <span
           aria-hidden="true"
           data-testid={`tile-color-overlay-other-hand-card-${card.id}`}
           className="pointer-events-none absolute inset-0 rounded-md"
-          style={{ backgroundColor: tileColor, zIndex: 11 }}
+          style={{ backgroundColor: tileColor, zIndex: CARD_LAYER.tint }}
         />
 
         <TeammateHintIndicator
@@ -217,7 +225,7 @@ export function TeammateCard({
             aria-hidden="true"
             data-testid={`clue-pulse-other-hand-card-${card.id}`}
             className="anim-clue-touch pointer-events-none absolute inset-0 rounded-md"
-            style={{ "--clue-pulse-color": cluePulseColorFor(card.facts) } as CSSProperties}
+            style={{ "--clue-pulse-color": cluePulseColorFor(card.facts), zIndex: CARD_LAYER.pulse } as CSSProperties}
           />
         )}
       </button>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, Trash2, X } from "lucide-react";
+import { BOARD_LAYER } from "../../lib/hanabi-layers";
 import { AudioControls } from "./AudioControls";
 import { TileColorPicker } from "./TileColorPicker";
 
@@ -85,7 +86,7 @@ export function SettingsModal({
   return (
     <div
       className="fixed inset-0 flex items-center justify-center p-[length:var(--space-md)]"
-      style={{ background: "rgba(11, 15, 26, 0.7)", zIndex: 30 }}
+      style={{ background: "rgba(11, 15, 26, 0.7)", zIndex: BOARD_LAYER.settings }}
       onClick={onClose}
     >
       <div
