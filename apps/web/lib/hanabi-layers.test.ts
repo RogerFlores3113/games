@@ -123,12 +123,17 @@ describe("hanabi-layers", () => {
 
     const tint = zIndexOf(markup, "tile-color-overlay-own-hand-slot-2");
     const hints = zIndexOf(markup, "own-hand-slot-2-hints");
-    const index = zIndexOf(markup, "own-hand-slot-2-index");
+    const index = zIndexOf(markup, "slot-index-own-hand-slot-2");
     const pulse = zIndexOf(markup, "clue-pulse-own-hand-slot-2");
     expect(hints).toBeGreaterThan(tint);
     expect(index).toBeGreaterThan(tint);
     expect(pulse).toBeGreaterThan(hints);
     expect(markup).toMatch(/data-testid="own-hand-slot-2"[^>]*style="[^"]*isolation:isolate/);
+
+    // e2e's OWN_HAND_SLOT_SELECTOR prefix-matches "own-hand-slot-" and only
+    // excludes "-hints": no other nested testid may start with that prefix.
+    const prefixed = [...markup.matchAll(/data-testid="(own-hand-slot-[^"]*)"/g)].map((m) => m[1]);
+    expect(prefixed.sort()).toEqual(["own-hand-slot-2", "own-hand-slot-2-hints"]);
   });
 
   it("the end and discard overlays sit above board chrome, tiles, popover and fly-to ghosts, and below the settings modal", () => {

@@ -235,9 +235,11 @@ export function OwnHandCard({
           card, the most prominent thing on it, competing with the clue
           marks. It is now a small muted index in the top-right corner (the
           hint glyph chip is top-centre, the clue numeral bottom-right).
-          The sr-only "Slot " keeps the button's accessible name "Slot N". */}
+          The sr-only "Slot " keeps the button's accessible name "Slot N".
+          Its testid must NOT start with "own-hand-slot-" (see the tint
+          overlay's note above): prefix selectors would double-match it. */}
       <span
-        data-testid={`own-hand-slot-${slotNumber}-index`}
+        data-testid={`slot-index-own-hand-slot-${slotNumber}`}
         className="pointer-events-none absolute rounded font-semibold"
         style={{
           top: 3,
