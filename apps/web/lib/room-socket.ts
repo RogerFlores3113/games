@@ -213,8 +213,10 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
       if (message.type === "error" && !joinReplyPendingRef.current) {
         // WR-04: not an answer to our `join` (see joinReplyPendingRef). The
         // store would otherwise treat it as a failed join while the status
-        // is still "joining"/"reconnecting"; once seated it is a no-op there
-        // anyway, so dropping it here loses nothing.
+        // is still "joining"/"reconnecting", so it is dropped then. Panel
+        // r1: once seated it is passed on, and the store only records it as
+        // `actionError` (view and status untouched) for a board to show.
+        if (useRoomStore.getState().status === "seated") applyServerMessage(message);
         return;
       }
       if (message.type === "joined" || message.type === "refused" || message.type === "error") {

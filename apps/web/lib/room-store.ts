@@ -42,7 +42,26 @@ export interface RoomStoreState {
    * the host" copy from "closed for sitting idle" without a second terminal
    * status — the underlying disconnect/cleanup is identical either way. */
   closeReason: "host_deleted" | null;
+  /** Panel r1 (realtime #1): the last `error` frame that arrived while
+   * seated, i.e. the server refusing one of this seat's in-game actions.
+   * Purely informational: it never touches `view` or `status`. A board may
+   * read it to tell the player their move was not accepted; a board that
+   * ignores it behaves exactly as before. */
+  actionError: ActionErrorRecord | null;
 }
+
+export interface ActionErrorRecord {
+  /** Increases with every recorded error (never reset), so a repeat of the
+   * same code is still a new event. */
+  seq: number;
+  code: RefusalReason;
+  /** The game's own closed refusal code, when the server sent one. */
+  gameErrorCode: string | null;
+}
+
+/** Module-level so `reset()` never rewinds it: a board compares sequence
+ * numbers to tell a new error from one it already handled. */
+let actionErrorSeq = 0;
 
 export interface RoomStoreActions {
   /** Applies one inbound `ServerMessage` to the store. This is the ONLY
@@ -64,6 +83,7 @@ const initialState: RoomStoreState = {
   seatId: null,
   joinError: null,
   closeReason: null,
+  actionError: null,
 };
 
 export const useRoomStore = create<RoomStoreState & RoomStoreActions>((set, get) => ({
@@ -111,7 +131,18 @@ export const useRoomStore = create<RoomStoreState & RoomStoreActions>((set, get)
         // Otherwise a non-fatal protocol error (e.g. `not_host` from an
         // unauthorized action attempt) — the server's own state broadcast is
         // still the source of truth, so this deliberately does not mutate
-        // `view`.
+        // `view`. Panel r1: once seated it is recorded as `actionError`
+        // (view and status untouched) so a board can say the move failed.
+        if (get().status === "seated") {
+          actionErrorSeq += 1;
+          set({
+            actionError: {
+              seq: actionErrorSeq,
+              code: message.code,
+              gameErrorCode: message.gameError?.code ?? null,
+            },
+          });
+        }
         return;
       default:
         return;
