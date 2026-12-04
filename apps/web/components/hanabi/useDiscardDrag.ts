@@ -7,7 +7,7 @@ import type { ActionContext } from "../../lib/hanabi-visual-logic";
 import { exceedsDragThreshold } from "../../lib/hanabi-drag-logic";
 import type { Point, Rect } from "../../lib/hanabi-drag-logic";
 import type { DiscardDropRequest } from "../../lib/hanabi-discard-drag-logic";
-import { discardDropIndex, requestForDiscardDrop } from "../../lib/hanabi-discard-drag-logic";
+import { discardDropIndex, fullOrderDropIndex, requestForDiscardDrop } from "../../lib/hanabi-discard-drag-logic";
 import { screenPxToBoardPx } from "../../lib/board-zoom";
 import { flipOffset, type FlipBox } from "../../lib/flip";
 import { CARD_DRAG_SCALE } from "../../lib/hanabi-pending-action";
@@ -227,7 +227,15 @@ export function useDiscardDrag({ game, ctx, onDropRequest, zoom = 1 }: UseDiscar
       }
 
       const point: Point = { x: event.clientX, y: event.clientY };
-      const targetIndex = discardDropIndex(point, buildTiles(cardId));
+      const tiles = buildTiles(cardId);
+      // Panel round 2: the compact pile may show only the newest tiles, so
+      // map the on-screen index back into the full shared order.
+      const targetIndex = fullOrderDropIndex(
+        discardDropIndex(point, tiles),
+        tiles.map((tile) => tile.cardId),
+        cardId,
+        game.discardOrder,
+      );
       const request = requestForDiscardDrop(targetIndex, cardId, game.discardOrder);
 
       if (request !== null) {
