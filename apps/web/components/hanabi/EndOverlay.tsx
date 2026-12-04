@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { HanabiView } from "@games/rules";
 import { isStackComplete, maxScoreFor, variantConfig } from "@games/rules";
@@ -10,6 +10,7 @@ import { BOARD_LAYER } from "../../lib/hanabi-layers";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
 import { END_REASON_COPY, endReasonForView } from "../../lib/hanabi-visual-logic";
 import { SuitGlyph } from "./SuitGlyph";
+import { prefersReducedMotion } from "./flip-dom";
 
 export interface EndOverlayProps {
   game: HanabiView;
@@ -22,6 +23,12 @@ export interface EndOverlayProps {
   /** The host's display name, for the non-host "waiting for {host}" line.
    * Falls back to "the host" when absent. */
   hostLabel?: string;
+  /** Panel round 2: on a LIVE end the board passes `END_REVEAL_DELAY_MS`
+   * (`useEndRevealDelay`) so the last move lands before the screen covers
+   * it. The overlay mounts at once (testids present) but stays transparent
+   * and click-through until then, and then fades in (`.end-overlay-reveal`).
+   * 0 or absent, or prefers-reduced-motion: shown at once, no fade. */
+  revealDelayMs?: number;
 }
 
 /**
@@ -43,22 +50,48 @@ export interface EndOverlayProps {
  * - The overlay carries `BOARD_LAYER.overlay`, so the settings gear, the
  *   photo credit and the card tiles no longer paint over its scrim.
  */
-export function EndOverlay({ game, isHost = false, onRestartLobby, hostLabel }: EndOverlayProps) {
+export function EndOverlay({ game, isHost = false, onRestartLobby, hostLabel, revealDelayMs = 0 }: EndOverlayProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const reason = endReasonForView(game);
   const maxScore = maxScoreFor(variantConfig(game.variant));
   const verdict = endVerdictFor(bandForView(game));
   const canRestart = isHost && onRestartLobby !== undefined;
 
+  // Panel round 2: decided once at mount; a later prop change never hides
+  // a screen that is already showing.
+  const [delayed] = useState(() => revealDelayMs > 0);
+  const [revealed, setRevealed] = useState(() => revealDelayMs <= 0);
+
   useEffect(() => {
-    headingRef.current?.focus();
+    if (revealed) return;
+    if (prefersReducedMotion()) {
+      setRevealed(true);
+      return;
+    }
+    const timer = setTimeout(() => setRevealed(true), revealDelayMs);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Focus moves to the heading only once the screen is actually shown.
+  useEffect(() => {
+    if (revealed) headingRef.current?.focus();
+  }, [revealed]);
 
   return (
     <div
       data-testid="end-overlay"
-      className="fixed inset-0 flex items-center justify-center p-[length:var(--space-md)]"
-      style={{ background: "rgba(11, 15, 26, 0.7)", zIndex: BOARD_LAYER.overlay }}
+      data-revealed={revealed ? "true" : "false"}
+      aria-hidden={revealed ? undefined : true}
+      className={
+        "fixed inset-0 flex items-center justify-center p-[length:var(--space-md)]" +
+        (revealed && delayed ? " end-overlay-reveal" : "")
+      }
+      style={{
+        background: "rgba(11, 15, 26, 0.7)",
+        zIndex: BOARD_LAYER.overlay,
+        ...(revealed ? {} : { opacity: 0, pointerEvents: "none" as const }),
+      }}
     >
       <div
         role="dialog"

@@ -24,6 +24,7 @@ import { groupedBySuitOrder } from "../../lib/hanabi-discard-drag-logic";
 import { OwnHand, TeammateHand } from "./Hand";
 import { Table } from "./Table";
 import { EndOverlay } from "./EndOverlay";
+import { useEndRevealDelay } from "../../lib/hanabi-end-reveal";
 import { FlyToLayer } from "./FlyToLayer";
 import { ReconnectingBanner } from "../ReconnectingBanner";
 import { RECONNECTING_INDICATOR_DELAY_MS, useDelayedFlag } from "../../lib/reconnecting-banner";
@@ -228,6 +229,7 @@ export function HanabiBoard({
   }
 
   const ended = view.status === "ended";
+  const endRevealDelay = useEndRevealDelay(ended, reconnecting);
 
   // Panel r1 (motion #1 / realtime #1): the viewer's own move in flight.
   // The server's refusal of a move arrives as an `error` frame the store
@@ -539,6 +541,7 @@ export function HanabiBoard({
           isHost={isHost}
           onRestartLobby={onRestartLobby}
           hostLabel={view.hostSeatId ? labelFor(view.hostSeatId) : undefined}
+          revealDelayMs={endRevealDelay}
         />
       )}
     </main>
