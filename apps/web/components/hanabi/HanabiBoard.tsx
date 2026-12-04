@@ -26,6 +26,7 @@ import { Table } from "./Table";
 import { EndOverlay } from "./EndOverlay";
 import { FlyToLayer } from "./FlyToLayer";
 import { ReconnectingBanner } from "../ReconnectingBanner";
+import { RECONNECTING_INDICATOR_DELAY_MS, useDelayedFlag } from "../../lib/reconnecting-banner";
 import { SettingsModal } from "./SettingsModal";
 import { useHanabiAudio } from "./useHanabiAudio";
 import { useHandDrag } from "./useHandDrag";
@@ -54,6 +55,8 @@ export interface HanabiBoardProps {
   /** Owner request (2026-09-18), host-only: sends `restart_lobby`. Same
    * "hiding is not the boundary" note as `onDeleteRoom` above. */
   onRestartLobby?: () => void;
+  /** The reconnecting banner's "Try now": redials at once, queues nothing (D-06). */
+  onRetryConnection?: () => void;
 }
 
 
@@ -76,6 +79,7 @@ export function HanabiBoard({
   reconnecting = false,
   onDeleteRoom,
   onRestartLobby,
+  onRetryConnection,
 }: HanabiBoardProps) {
   const isHost = view.youSeatId !== null && view.youSeatId === view.hostSeatId;
   // Parsed against the same strict wire schema the server's fail-closed gate
@@ -96,6 +100,9 @@ export function HanabiBoard({
   }, [parsed]);
 
   const audio = useHanabiAudio(game, reconnecting);
+  // What the player SEES of a reconnect (banner, own seat label) waits out a
+  // one-round-trip resume check; input is off from the first instant.
+  const showReconnecting = useDelayedFlag(reconnecting, RECONNECTING_INDICATOR_DELAY_MS);
   // UAT gap 16: the id of the one opponent tile whose quick-clue popover is
   // open, or null — replaces the deleted CluePicker's clueTarget/clueValue/
   // previewClue selection state entirely (a tile click IS the target+value).
@@ -364,7 +371,7 @@ export function HanabiBoard({
         </button>
       </span>
 
-      {reconnecting && <ReconnectingBanner />}
+      {showReconnecting && <ReconnectingBanner onRetry={onRetryConnection} seatHeld />}
 
       {/* UAT gap 11: the whole board+hands region scales uniformly above the
           1280x720 floor via CSS `zoom` (see useBoardZoom/computeBoardZoom) —
@@ -431,7 +438,7 @@ export function HanabiBoard({
               variant={game.variant}
               roomCode={view.code}
               youSeatId={view.youSeatId}
-              connected={view.youSeatId !== null ? isSeatConnected(view.seats, view.youSeatId) : true}
+              connected={!showReconnecting && (view.youSeatId !== null ? isSeatConnected(view.seats, view.youSeatId) : true)}
               isYourTurn={game.isYourTurn && !ended}
               turnText={turnIndicatorText(game, view.seats, labelFor, ended)}
               justCluedIds={justCluedIds}
