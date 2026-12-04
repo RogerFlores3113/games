@@ -237,6 +237,43 @@ export function burstLayoutForRank(rank: 1 | 2 | 3 | 4 | 5): readonly BurstPlace
   return BURST_LAYOUTS[rank];
 }
 
+/** A circle, in a card's own pixel coordinates, that an overlay must not
+ * cover. */
+export interface KeepClearDisc {
+  cx: number;
+  cy: number;
+  r: number;
+}
+
+/** The farthest any suit's silhouette reaches from its glyph's centre, as
+ * a fraction of half the glyph box (rainbow's rays reach 11.5 of the 24-unit
+ * viewBox's 12). Every burst fits inside a disc of this radius. */
+export const BURST_REACH_FRACTION = 11.5 / 12;
+
+/**
+ * Panel round 2 (visual #1): the discs a face-up card's rank bursts occupy
+ * on a `width` x `height` face, using exactly FireworkCardFace's placement
+ * maths (`minDimension * scale` burst boxes centred on the layout points).
+ * Burst count is the card's ONLY rank signal (owner, 06.1-07: no numerals),
+ * so an overlay drawn on a face-up card (the clue glyph chip) keeps out of
+ * these discs. Only ever computed for a card whose face the viewer can see.
+ */
+export function burstKeepClearFor(
+  rank: 1 | 2 | 3 | 4 | 5,
+  width: number,
+  height: number,
+  /** Added to both coordinates, for an overlay whose origin is not the
+   * face's own (e.g. one inset by a tile border). */
+  offset = 0,
+): KeepClearDisc[] {
+  const minDimension = Math.min(width, height);
+  return BURST_LAYOUTS[rank].map((placement) => ({
+    cx: placement.cx * width + offset,
+    cy: placement.cy * height + offset,
+    r: ((minDimension * placement.scale) / 2) * BURST_REACH_FRACTION,
+  }));
+}
+
 /**
  * D-10: single neutral card-back motif, identical for every own-hand card
  * regardless of true identity — zero suit/rank signal. Coloured exclusively

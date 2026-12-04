@@ -3,7 +3,7 @@ import type { Clue, HanabiCardView, HanabiView } from "@games/rules";
 import { clueTouchCountForTarget, clueTouchIdsForTarget, colorClueOptionsFor } from "../../lib/hanabi-board-logic";
 import { disabledReasonFor, type ActionContext } from "../../lib/hanabi-visual-logic";
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
-import { SUIT_VISUALS } from "../../lib/suit-visuals";
+import { burstKeepClearFor, SUIT_VISUALS } from "../../lib/suit-visuals";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
 import { CARD_LAYER } from "../../lib/hanabi-layers";
 import { CluePopover, CluePreviewContext } from "./CluePopover";
@@ -45,6 +45,10 @@ const CARD_HEIGHT = 78;
 
 const DEFAULT_TILE_COLOR = DEFAULT_TILE_COLOR_CSS;
 
+/** The tile button's own border width (the face overflows it by this much
+ * on every side, centred by the button's flex box). */
+const TILE_BORDER_PX = 1;
+
 /**
  * D-08/D-09/D-12/D-13: a teammate's face-up card renders the owner-approved
  * firework burst face (burst count is the only rank signal — no corner
@@ -82,7 +86,7 @@ export function TeammateCard({
   // from the board beneath it — a downward drop-shadow. The Phase 6
   // luminosity frame this shadow used to compose with is deleted entirely;
   // border/box-shadow are now fixed, non-clue-driven constants.
-  const tileBorder = "1px solid var(--color-border)";
+  const tileBorder = `${TILE_BORDER_PX}px solid var(--color-border)`;
   const tileShadow = "0 2px 4px var(--color-tile-shadow)";
 
   // UAT gap 16 / D-05..D-08 (Phase 7, owner-confirmed 2026-09-18): a visible
@@ -247,6 +251,20 @@ export function TeammateCard({
           height={CARD_HEIGHT}
           accumulate={accumulateHints}
           testId={`other-hand-card-${card.id}-hints`}
+          // Panel round 2 (visual #1): on a face-up tile the glyph chips
+          // keep clear of the rank bursts (the face's only rank signal).
+          // This overlay's origin is inside the tile's 1px border while the
+          // face starts at the border's outer edge, so the face's discs and
+          // visible box are shifted into the overlay's coordinates.
+          keepClear={
+            card.hidden
+              ? undefined
+              : {
+                  discs: burstKeepClearFor(card.rank, CARD_WIDTH, CARD_HEIGHT, -TILE_BORDER_PX),
+                  width: CARD_WIDTH - 2 * TILE_BORDER_PX,
+                  height: CARD_HEIGHT - 2 * TILE_BORDER_PX,
+                }
+          }
         />
 
         {justClued && (
