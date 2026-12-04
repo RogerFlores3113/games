@@ -157,6 +157,31 @@ describe("room-store", () => {
       expect(useRoomStore.getState().actionError!.seq).toBeGreaterThan(before);
     });
 
+    it("resyncEpoch moves on a joined frame and on the first state after a reconnect, never on a live state", () => {
+      const store = () => useRoomStore.getState();
+      store().applyServerMessage({ type: "joined", seatId: "seat-1", seatToken: FAKE_SEAT_TOKEN, view: makeView() });
+      const afterJoin = store().resyncEpoch;
+
+      store().applyServerMessage({ type: "state", view: makeView() });
+      expect(store().resyncEpoch).toBe(afterJoin);
+
+      // A real drop: the first view after it is a resync.
+      store().setStatus("reconnecting");
+      store().applyServerMessage({ type: "state", view: makeView() });
+      const afterResync = store().resyncEpoch;
+      expect(afterResync).not.toBe(afterJoin);
+
+      // A resume "verify" answered by a live frame: room-socket settles the
+      // status back to "seated" first, so the frame is not a resync.
+      store().setStatus("reconnecting");
+      store().setStatus("seated");
+      store().applyServerMessage({ type: "state", view: makeView() });
+      expect(store().resyncEpoch).toBe(afterResync);
+
+      store().applyServerMessage({ type: "joined", seatId: "seat-1", seatToken: FAKE_SEAT_TOKEN, view: makeView() });
+      expect(store().resyncEpoch).not.toBe(afterResync);
+    });
+
     it('panel r1: an "error" while joining is a failed join, not an actionError', () => {
       useRoomStore.getState().setStatus("joining");
       useRoomStore.getState().applyServerMessage({ type: "error", code: "bad_request" });

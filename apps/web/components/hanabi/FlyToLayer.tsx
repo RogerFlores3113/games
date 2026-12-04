@@ -18,6 +18,9 @@ import { flashLanding, prefersReducedMotion } from "./flip-dom";
 export interface FlyToLayerProps {
   game: HanabiView;
   reconnecting: boolean;
+  /** room-store's `resyncEpoch`: the baseline resets only when it moves (a
+   * real resync), never on a resume "verify" blip. */
+  resyncEpoch?: number;
   /** useHandDrag's `dropOriginsRef` (panel r1, motion #1): where the viewer's
    * own dropped card is held while its move is in flight. A ghost for that
    * card launches from there instead of from its old hand slot; consumed
@@ -34,8 +37,9 @@ interface Ghost {
   destEl: HTMLElement | null;
 }
 
-/** Flight time (matches `.fly-to-ghost-land` in globals.css). */
-const GHOST_FLIGHT_MS = 380;
+/** Flight time (matches `.fly-to-ghost-land` in globals.css). The landing
+ * sound cues wait this long too (useHanabiAudio). */
+export const GHOST_FLIGHT_MS = 380;
 const GHOST_LIFETIME_MS = GHOST_FLIGHT_MS + 20;
 
 /** D-21/D-23/T-06.1-40: a departing card's ghost, mounted at its source
@@ -112,14 +116,17 @@ function resolveDestination(event: FlyToEvent): { el: HTMLElement | null; rect: 
  * exception). Renders no flow height (UI-11 1280x720 no-scroll fit has
  * ~1px of headroom) and never replays on load/reconnect/catch-up (D-29
  * analogue): the baseline is `null` until the first non-reconnecting
- * commit, and is reset to `null` again the moment `reconnecting` becomes
- * true. Under prefers-reduced-motion no ghost flies; the arrived tile shows
- * a static glow outline instead (`.anim-card-land`'s reduced-motion rule).
+ * commit, and the first commit after a real resync (`resyncEpoch` moved) is
+ * a new baseline, never a transition. A resume "verify" blip does not touch
+ * the baseline, so the next live move after it still flies. Under
+ * prefers-reduced-motion no ghost flies; the arrived tile shows a static
+ * glow outline instead (`.anim-card-land`'s reduced-motion rule).
  */
-export function FlyToLayer({ game, reconnecting, dropOrigins }: FlyToLayerProps) {
+export function FlyToLayer({ game, reconnecting, resyncEpoch = 0, dropOrigins }: FlyToLayerProps) {
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
   const rectsRef = useRef<Map<string, DOMRect>>(new Map());
   const prevHistoryRef = useRef<HanabiView["history"] | null>(null);
+  const epochRef = useRef(resyncEpoch);
   /** Per in-flight ghost: restores its hidden destination tile. Run on
    * landing, or on unmount so nothing is ever left hidden. */
   const cleanupsRef = useRef<Map<string, () => void>>(new Map());
@@ -139,12 +146,10 @@ export function FlyToLayer({ game, reconnecting, dropOrigins }: FlyToLayerProps)
     };
   }, []);
 
-  useEffect(() => {
-    if (reconnecting) prevHistoryRef.current = null;
-  }, [reconnecting]);
-
   useLayoutEffect(() => {
-    const prevHistory = prevHistoryRef.current;
+    const resynced = epochRef.current !== resyncEpoch;
+    epochRef.current = resyncEpoch;
+    const prevHistory = resynced ? null : prevHistoryRef.current;
 
     if (!reconnecting && prevHistory !== null) {
       const events = flyToEventsForTransition(prevHistory, game.history);

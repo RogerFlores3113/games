@@ -62,6 +62,10 @@ export interface UseHandDragOptions {
    * it as a pre-zoom CSS value (a `translate()`/pixel style). Defaults to 1
    * (no-op) for existing callers/tests that predate zoom-awareness. */
   zoom?: number;
+  /** room-store's `resyncEpoch`: the displayed-order baseline resets only
+   * when it moves (a real resync), never on a resume "verify" blip, so a
+   * live draw right after a verify still deals in. */
+  resyncEpoch?: number;
 }
 
 export interface UseHandDragResult {
@@ -86,7 +90,7 @@ export interface UseHandDragResult {
  * completed drop (T-06.1-36). Nothing is sent on pointermove (D-18): the
  * hook never calls `onDropRequest` until pointerup resolves a target.
  */
-export function useHandDrag({ game, ctx, onDropRequest, zoom = 1 }: UseHandDragOptions): UseHandDragResult {
+export function useHandDrag({ game, ctx, onDropRequest, zoom = 1, resyncEpoch = 0 }: UseHandDragOptions): UseHandDragResult {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
   const dropOriginsRef = useRef<Map<string, DOMRect>>(new Map());
@@ -104,9 +108,11 @@ export function useHandDrag({ game, ctx, onDropRequest, zoom = 1 }: UseHandDragO
   /** The card the pointer was dragging when `flipFirstRef` was captured: it
    * settles from its lifted scale, not from 1. */
   const flipDraggedIdRef = useRef<string | null>(null);
-  /** The hand order as last committed to the DOM; null on first render and
-   * after a reconnect, so neither ever replays a deal-in or slide. */
+  /** The hand order as last committed to the DOM; null on first render, and
+   * ignored for the first commit after a resync, so neither ever replays a
+   * deal-in or slide. */
   const displayedIdsRef = useRef<string[] | null>(null);
+  const epochRef = useRef(resyncEpoch);
   const playZoneRef = useRef<HTMLDivElement | null>(null);
   const discardZoneRef = useRef<HTMLDivElement | null>(null);
 
@@ -192,12 +198,6 @@ export function useHandDrag({ game, ctx, onDropRequest, zoom = 1 }: UseHandDragO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game]);
 
-  // A reconnect forgets the displayed order, so the fresh view after it
-  // never replays a deal-in or slide (the D-29 no-catch-up rule).
-  useEffect(() => {
-    if (ctx.reconnecting) displayedIdsRef.current = null;
-  }, [ctx.reconnecting]);
-
   /**
    * Panel r1 (motion #2/#3): FLIP after any change of the hand's on-screen
    * order. Runs after the DOM commit and before paint.
@@ -215,11 +215,15 @@ export function useHandDrag({ game, ctx, onDropRequest, zoom = 1 }: UseHandDragO
    * Everything is skipped under prefers-reduced-motion (flip-dom.ts).
    */
   useLayoutEffect(() => {
-    const prev = displayedIdsRef.current;
+    // The first view after a resync is a new baseline (the D-29
+    // no-catch-up rule); a resume "verify" blip is not a resync.
+    const resynced = epochRef.current !== resyncEpoch;
+    epochRef.current = resyncEpoch;
+    const prev = resynced ? null : displayedIdsRef.current;
     const ids = displayedKey === "" ? [] : displayedKey.split(",");
     // No game yet (the "Loading game…" render) counts as "nothing shown",
     // so the first real hand never deals in as if every card were new.
-    displayedIdsRef.current = ctx.reconnecting || game === null ? null : ids;
+    displayedIdsRef.current = game === null ? null : ids;
     const first = Date.now() - flipFirstAtRef.current <= FLIP_FIRST_MAX_AGE_MS ? flipFirstRef.current : null;
     const draggedId = flipDraggedIdRef.current;
     flipFirstRef.current = null;
@@ -283,7 +287,7 @@ export function useHandDrag({ game, ctx, onDropRequest, zoom = 1 }: UseHandDragO
       if (slot !== undefined) playDealIn(slot);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayedKey, ctx.reconnecting]);
+  }, [displayedKey, ctx.reconnecting, resyncEpoch]);
 
   useEffect(() => clearPendingOrderTimer, [clearPendingOrderTimer]);
 
