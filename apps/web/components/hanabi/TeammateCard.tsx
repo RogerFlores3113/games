@@ -1,11 +1,11 @@
-import type { CSSProperties } from "react";
+import { useContext, type CSSProperties } from "react";
 import type { Clue, HanabiCardView, HanabiView } from "@games/rules";
-import { colorClueOptionsFor } from "../../lib/hanabi-board-logic";
+import { clueTouchCountForTarget, clueTouchIdsForTarget, colorClueOptionsFor } from "../../lib/hanabi-board-logic";
 import { disabledReasonFor, type ActionContext } from "../../lib/hanabi-visual-logic";
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
-import { CluePopover } from "./CluePopover";
+import { CluePopover, CluePreviewContext } from "./CluePopover";
 import { FireworkCardBack, FireworkCardFace } from "./FireworkCard";
 import { TeammateHintIndicator } from "./HintIndicator";
 
@@ -125,6 +125,27 @@ export function TeammateCard({
   // more permissive of the two, so "openable" tracks it.
   const openable = !rankDisabled;
 
+  // Panel round 1 (clue touch preview): while one of this hand's popover
+  // choices is hovered/focused, every card that clue would touch — this
+  // one or a sibling — shows a dashed outline in the clue's colour. Drawn
+  // as an `outline` on the outer wrapper, outside the tile's own z-stack.
+  const previewApi = useContext(CluePreviewContext);
+  const preview = previewApi?.preview ?? null;
+  const previewColor = preview !== null && preview.cardIds.has(card.id) ? preview.color : null;
+  const previewed = previewColor !== null;
+
+  function handlePreview(clue: Clue | null) {
+    if (!previewApi) return;
+    if (clue === null) {
+      previewApi.setPreview(null);
+      return;
+    }
+    previewApi.setPreview({
+      cardIds: new Set(clueTouchIdsForTarget(game, seatId, clue)),
+      color: clue.type === "color" ? SUIT_VISUALS[clue.value].hueVar : "var(--color-clue-number)",
+    });
+  }
+
   function handleTileClick() {
     if (card.hidden) return;
     if (!open && !openable) return;
@@ -132,7 +153,12 @@ export function TeammateCard({
   }
 
   return (
-    <span data-clue-tile={card.id} className="relative inline-block">
+    <span
+      data-clue-tile={card.id}
+      data-clue-preview={previewed ? "true" : undefined}
+      className="relative inline-block rounded-md"
+      style={previewColor !== null ? { outline: `2px dashed ${previewColor}`, outlineOffset: 2 } : undefined}
+    >
       <button
         type="button"
         data-testid={`other-hand-card-${card.id}`}
@@ -148,7 +174,10 @@ export function TeammateCard({
           backgroundColor: "var(--color-surface)",
           border: tileBorder,
           boxShadow: tileShadow,
-          cursor: card.hidden ? "default" : "pointer",
+          // Panel round 1: a tile whose popover cannot open (not your turn,
+          // no clue tokens) no longer advertises a click it ignores — the
+          // affordance speaks for itself (UAT gap 15: no reason text).
+          cursor: card.hidden || (!open && !openable) ? "default" : "pointer",
         }}
       >
         {!card.hidden ? (
@@ -232,6 +261,9 @@ export function TeammateCard({
           colorOffered={colorOffered}
           onGiveColor={(value) => onGiveClue({ type: "color", value })}
           onGiveRank={() => onGiveClue({ type: "rank", value: card.rank })}
+          touchCountFor={(clue) => clueTouchCountForTarget(game, seatId, clue)}
+          targetLabel={ctx.labelFor?.(seatId)}
+          onPreview={handlePreview}
         />
       )}
     </span>

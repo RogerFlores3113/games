@@ -348,6 +348,88 @@ body {
 }
 
 /*
+ * Panel round 1 (casual #1, veteran #2): misplay feedback and the turn
+ * sign's last-move readout. All three are single-shot and only applied for
+ * as long as React keeps the class on (FUSE_LOST_FLASH_MS / MISPLAY_MARK_MS
+ * in lib/hanabi-action-log.ts); under prefers-reduced-motion each degrades
+ * to a static style that still carries the signal for that window.
+ *
+ * `.anim-fuse-lost`: the fuse token that was just lost flares red and
+ * shrinks away inside its own (now empty) slot — the slot itself stays
+ * empty afterwards (D-19), this is only the exit.
+ * `.anim-misplay-mark`: a red inset ring over the misplayed card's discard
+ * tile, so a misplay reads differently from a discard.
+ * `.anim-log-enter`: the newest action-log line fades in.
+ */
+@keyframes fuse-lost-flare {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 var(--color-destructive));
+    opacity: 1;
+  }
+  35% {
+    transform: scale(1.25);
+    filter: drop-shadow(0 0 8px var(--color-destructive));
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.4);
+    filter: drop-shadow(0 0 0 var(--color-destructive));
+    opacity: 0;
+  }
+}
+
+@keyframes misplay-mark {
+  0%,
+  70% {
+    box-shadow: inset 0 0 0 2px var(--color-destructive), 0 0 8px 0 var(--color-destructive);
+  }
+  100% {
+    box-shadow: inset 0 0 0 2px transparent, 0 0 0 0 transparent;
+  }
+}
+
+@keyframes log-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.anim-fuse-lost {
+  display: inline-block;
+  animation: fuse-lost-flare 900ms ease-out 1 forwards;
+}
+
+.anim-misplay-mark {
+  animation: misplay-mark 2500ms ease-out 1 forwards;
+}
+
+.anim-log-enter {
+  animation: log-enter 150ms ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fuse-lost {
+    animation: none;
+    filter: drop-shadow(0 0 6px var(--color-destructive));
+  }
+
+  .anim-misplay-mark {
+    animation: none;
+    box-shadow: inset 0 0 0 2px var(--color-destructive);
+  }
+
+  .anim-log-enter {
+    animation: none;
+  }
+}
+
+/*
  * ART-02/D-14, reversed by owner review (06.2 UAT gap 9): static
  * city-on-the-water-with-fireworks backdrop behind the in-game table,
  * replacing the plain city-at-night image. The 0.75 scrim below is

@@ -28,6 +28,7 @@ import { FlyToLayer } from "./FlyToLayer";
 import { ReconnectingBanner } from "../ReconnectingBanner";
 import { RECONNECTING_INDICATOR_DELAY_MS, useDelayedFlag } from "../../lib/reconnecting-banner";
 import { SettingsModal } from "./SettingsModal";
+import { CluePreviewContext, type CluePreview, type CluePreviewApi } from "./CluePopover";
 import { useHanabiAudio } from "./useHanabiAudio";
 import { useHandDrag } from "./useHandDrag";
 import { useDiscardDrag } from "./useDiscardDrag";
@@ -107,6 +108,14 @@ export function HanabiBoard({
   // open, or null — replaces the deleted CluePicker's clueTarget/clueValue/
   // previewClue selection state entirely (a tile click IS the target+value).
   const [clueOpenCardId, setClueOpenCardId] = useState<string | null>(null);
+  // Panel round 1: the open popover's hovered/focused choice, as the set of
+  // cards it would touch — read by every TeammateCard through context so
+  // the preview reaches sibling tiles without new props through Hand.tsx.
+  const [cluePreview, setCluePreview] = useState<CluePreview | null>(null);
+  const cluePreviewApi = useMemo<CluePreviewApi>(
+    () => ({ preview: cluePreview, setPreview: setCluePreview }),
+    [cluePreview],
+  );
   const [justCluedIds, setJustCluedIds] = useState<ReadonlySet<string>>(new Set());
   const prevHistoryLengthRef = useRef<number | null>(null);
   const clueClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -380,25 +389,27 @@ export function HanabiBoard({
           still holds byte-for-byte. */}
       <div className="flex min-h-0 flex-1 flex-col gap-[2px]" style={{ zoom: boardZoom }}>
         <div data-testid="teammates-band" className="flex flex-none flex-wrap justify-center gap-[length:var(--space-xs)]">
-          {teammates.map((hand) => (
-            <TeammateHand
-              key={hand.seatId}
-              hand={hand}
-              label={labelFor(hand.seatId)}
-              connected={isSeatConnected(view.seats, hand.seatId)}
-              variant={game.variant}
-              isActive={hand.seatId === game.activeSeatId}
-              justCluedIds={justCluedIds}
-              game={game}
-              ctx={ctx}
-              openCardId={clueOpenCardId}
-              onToggleCard={handleToggleClueCard}
-              onGiveClue={handleGiveClue}
-              hintsVisible={hintsVisibleIds}
-              accumulateHints={keepHints}
-              tileColor={tileColorCss}
-            />
-          ))}
+          <CluePreviewContext.Provider value={cluePreviewApi}>
+            {teammates.map((hand) => (
+              <TeammateHand
+                key={hand.seatId}
+                hand={hand}
+                label={labelFor(hand.seatId)}
+                connected={isSeatConnected(view.seats, hand.seatId)}
+                variant={game.variant}
+                isActive={hand.seatId === game.activeSeatId}
+                justCluedIds={justCluedIds}
+                game={game}
+                ctx={ctx}
+                openCardId={clueOpenCardId}
+                onToggleCard={handleToggleClueCard}
+                onGiveClue={handleGiveClue}
+                hintsVisible={hintsVisibleIds}
+                accumulateHints={keepHints}
+                tileColor={tileColorCss}
+              />
+            ))}
+          </CluePreviewContext.Provider>
         </div>
 
         <div className="flex min-h-0 flex-1 justify-center">
@@ -414,6 +425,8 @@ export function HanabiBoard({
             onGroupDiscardBySuit={controlsDisabled ? undefined : handleGroupDiscardBySuit}
             turnSignText={turnSignText(game, labelFor, ended)}
             isYourTurn={game.isYourTurn && !ended}
+            labelFor={labelFor}
+            reconnecting={reconnecting}
           />
         </div>
 

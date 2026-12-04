@@ -9,6 +9,7 @@ import { Table } from "../components/hanabi/Table";
 import {
   DISCARD_AREA_HEIGHT_PX,
   DISCARD_AREA_WIDTH_PX,
+  DISCARD_VISIBLE_CAPACITY,
   PLAY_AREA_WIDTH_PX,
   TURN_SIGN_HEIGHT_PX,
   TURN_SIGN_WIDTH_PX,
@@ -425,5 +426,87 @@ describe("gap closure 07-12 (owner gap 4): the turn sign and Discard swapped res
     const discardIndex = markup.indexOf('data-testid="discard-pile"');
     expect(turnSignIndex).toBeGreaterThan(-1);
     expect(discardIndex).toBeGreaterThan(turnSignIndex);
+  });
+});
+
+describe("panel round 1: last-move readout, score and discard overflow", () => {
+  const NAMES: Record<string, string> = { "seat-1": "Roger", "seat-2": "Bianca" };
+  const labelFor = (id: string) => NAMES[id] ?? "…";
+  const HISTORY: HanabiView["history"] = [
+    {
+      turn: 0,
+      type: "clue",
+      seatId: "seat-2",
+      targetSeatId: "seat-1",
+      clue: { type: "color", value: "red" },
+      touchedCardIds: ["h1", "h2"],
+    },
+    { turn: 1, type: "discard", seatId: "seat-1", cardId: "d1", suit: "red", rank: 1 },
+    { turn: 1, type: "draw", seatId: "seat-1", cardId: "n1" },
+    { turn: 2, type: "play", seatId: "seat-2", cardId: "d2", suit: "blue", rank: 2, success: false },
+    { turn: 2, type: "draw", seatId: "seat-2", cardId: "n2" },
+  ];
+  const WITH_HISTORY: HanabiView = { ...BASE_GAME, history: HISTORY };
+
+  function renderLog(game: HanabiView, turnSignText = "Your turn!") {
+    return renderToStaticMarkup(
+      createElement(Table, { game, dropStatus: null, turnSignText, isYourTurn: true, labelFor }),
+    );
+  }
+
+  it("renders the newest non-draw moves newest first, with 'You'/'you' for the viewer", () => {
+    const markup = renderLog(WITH_HISTORY);
+    expect(markup).toContain('data-testid="action-log"');
+    const latest = markup.indexOf("Bianca misplayed Blue 2: fuse lost");
+    const middle = markup.indexOf("You discarded Red 1");
+    const oldest = markup.indexOf("Bianca told you: Red (2 cards)");
+    expect(latest).toBeGreaterThan(-1);
+    expect(middle).toBeGreaterThan(latest);
+    expect(oldest).toBeGreaterThan(middle);
+  });
+
+  it("the newest line is marked as latest, and a misplay carries the destructive colour so it never reads as a discard", () => {
+    const markup = renderLog(WITH_HISTORY);
+    expect(markup).toMatch(
+      /data-testid="action-log-latest" data-tone="misplay"[^>]*style="color:var\(--color-destructive\)"/,
+    );
+    expect(markup).toMatch(/data-testid="action-log-entry" data-tone="discard"[^>]*style="color:var\(--color-text-muted\)"/);
+  });
+
+  it("keeps the turn-sign live region's own text to the turn text alone (the log is a sibling, not a child)", () => {
+    const markup = renderLog(WITH_HISTORY);
+    expect(markup).toMatch(/data-testid="turn-sign"[^>]*aria-live="polite"[^>]*>Your turn!<\/div>/);
+    expect(markup).not.toMatch(/data-testid="action-log"[^>]*aria-live="polite"/);
+  });
+
+  it("never logs a draw, and renders no log before the first move or without labelFor", () => {
+    expect(renderLog(WITH_HISTORY)).not.toContain("n1");
+    expect(renderLog({ ...BASE_GAME, history: [] })).not.toContain('data-testid="action-log"');
+    expect(render(WITH_HISTORY)).not.toContain('data-testid="action-log"');
+  });
+
+  it("turn-sign keeps its fixed reservation with the log present", () => {
+    const style = styleFor(renderLog(WITH_HISTORY), "turn-sign");
+    expect(style).toContain(`width:${TURN_SIGN_WIDTH_PX}px`);
+    expect(style).toContain(`height:${TURN_SIGN_HEIGHT_PX}px`);
+  });
+
+  it("shows the running score out of the variant's maximum beside the Play label", () => {
+    expect(render(BASE_GAME)).toMatch(/data-testid="score-readout"[^>]*>Score 9\/25</);
+    expect(render({ ...BASE_GAME, variant: "rainbow" })).toMatch(/>Score 9\/30</);
+  });
+
+  it("renders no overflow badge while the pile fits", () => {
+    expect(render(BASE_GAME)).not.toContain('data-testid="discard-overflow"');
+  });
+
+  it("past the compact pile's capacity, the last cell becomes a +N badge and the rest stay out of the strip", () => {
+    const total = DISCARD_VISIBLE_CAPACITY + 3;
+    const discard = Array.from({ length: total }, (_, i) => ({ id: `x${i}`, suit: "red" as const, rank: 1 as const }));
+    const markup = render({ ...BASE_GAME, discard, discardOrder: discard.map((c) => c.id) });
+    const tiles = markup.match(/data-testid="discard-tile-/g) ?? [];
+    expect(tiles.length).toBe(DISCARD_VISIBLE_CAPACITY - 1);
+    expect(markup).toMatch(/data-testid="discard-overflow"[^>]*>\+4<\/button>/);
+    expect(markup).toContain(`data-discard-count="${total}"`);
   });
 });

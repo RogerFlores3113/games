@@ -39,8 +39,9 @@ async function readDeckCount(page: Page): Promise<number> {
  * UAT gap 16 / D-05 (Phase 7 07-03): gives a clue of the requested kind
  * (colour when `wantColor` is true, rank otherwise) to `targetSeatId`, by
  * opening each of that seat's tile popovers in turn until one offers the
- * wanted kind enabled. Returns the sent value's own button text (the suit
- * label for colour, the digit for rank) captured BEFORE the click (the
+ * wanted kind enabled. Returns the sent value's raw clue value from the
+ * button's data-clue-value (the suit id for colour, the digit for rank;
+ * the visible label also carries a touch count) captured BEFORE the click (the
  * popover unmounts once the clue is sent), or null if no tile currently
  * offers that kind.
  *
@@ -61,18 +62,18 @@ async function giveClueOfKind(page: Page, targetSeatId: string, wantColor: boole
     if (!opened) return null;
     if (!wantColor) {
       if ((await opened.rankButton.count()) > 0 && (await opened.rankButton.isEnabled())) {
-        const value = (await opened.rankButton.textContent())?.trim() ?? null;
+        const value = await opened.rankButton.getAttribute("data-clue-value");
         await opened.rankButton.click();
         return value;
       }
     } else {
       if ((await opened.colorButton.count()) > 0 && (await opened.colorButton.isEnabled())) {
-        const value = (await opened.colorButton.textContent())?.trim() ?? null;
+        const value = await opened.colorButton.getAttribute("data-clue-value");
         await opened.colorButton.click();
         return value;
       }
       if ((await opened.colorRowButtons.count()) > 0 && (await opened.colorRowButtons.first().isEnabled())) {
-        const value = (await opened.colorRowButtons.first().textContent())?.trim() ?? null;
+        const value = await opened.colorRowButtons.first().getAttribute("data-clue-value");
         await opened.colorRowButtons.first().click();
         return value;
       }
