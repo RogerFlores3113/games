@@ -22,21 +22,21 @@ export interface FlyToEvent {
  * D-21: one event per live play/misplay/discard history entry, in history
  * order. A successful play flies to its stack; a misplay or a plain discard
  * flies to the discard pile (misplayed cards are discarded by the engine).
- * Clue and draw entries never produce an event. `suppressedCardIds` is the
- * dragging player's own drop set (useHandDrag's `droppedCardIdsRef`) — a
- * card the viewer themselves just dragged onto a zone is excluded, since
- * that player already saw the card leave their hand under their own pointer.
+ * Clue and draw entries never produce an event.
+ *
+ * Panel r1 (motion #1): the dragging player's own drop is no longer
+ * suppressed. Their card now stays where it was dropped while the move is in
+ * flight (see usePendingAction), so the confirming frame flies it from that
+ * drop point into its exact slot instead of making it vanish.
  */
 export function flyToEventsForTransition(
   prevHistory: readonly HistoryEntry[] | null,
   nextHistory: readonly HistoryEntry[],
-  suppressedCardIds: ReadonlySet<string>,
 ): FlyToEvent[] {
   const liveEntries = liveHistoryEntries(prevHistory, nextHistory);
   const events: FlyToEvent[] = [];
   for (const entry of liveEntries) {
     if (entry.type !== "play" && entry.type !== "discard") continue;
-    if (suppressedCardIds.has(entry.cardId)) continue;
     events.push({
       cardId: entry.cardId,
       seatId: entry.seatId,
@@ -46,4 +46,75 @@ export function flyToEventsForTransition(
     });
   }
   return events;
+}
+
+/** The exact tile a flying card lands on: the stack's rank slot for a
+ * successful play, the card's own discard tile otherwise. */
+export function flyToTargetSelector(event: FlyToEvent): string {
+  return event.destination === "stack"
+    ? `[data-testid="played-stack-${event.suit}-card-${event.rank}"]`
+    : `[data-testid="discard-tile-${event.cardId}"]`;
+}
+
+/** The whole pile, used when the exact tile is missing or clipped out of
+ * view (a long discard pile in the compact strip). */
+export function flyToFallbackSelector(event: FlyToEvent): string {
+  return event.destination === "stack"
+    ? `[data-testid="played-stack-${event.suit}"]`
+    : '[data-testid="discard-pile"]';
+}
+
+export interface GhostBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface GhostGeometry {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Translation of the top-left corner from source to destination. */
+  dx: number;
+  dy: number;
+  /** End scale, so the ghost arrives at the destination tile's size. */
+  scaleX: number;
+  scaleY: number;
+}
+
+/**
+ * Ghost placement in viewport pixels (the fly-to layer is `position:
+ * fixed`, outside the board's CSS zoom, so rects are used as measured). The
+ * ghost starts at the source card's exact size and scales to the
+ * destination's, transformed from its top-left corner, so it no longer
+ * shrinks to a fixed 48x64 at launch on a zoomed board.
+ */
+export function ghostGeometry(from: GhostBox, to: GhostBox): GhostGeometry {
+  const width = Math.max(1, from.width);
+  const height = Math.max(1, from.height);
+  return {
+    left: from.left,
+    top: from.top,
+    width,
+    height,
+    dx: to.left - from.left,
+    dy: to.top - from.top,
+    scaleX: to.width > 0 ? to.width / width : 1,
+    scaleY: to.height > 0 ? to.height / height : 1,
+  };
+}
+
+/** True when `inner` lies (within 1px) inside `outer`: used to detect a
+ * discard tile clipped out of the compact strip. A zero-size rect is never
+ * inside. */
+export function boxInside(inner: GhostBox, outer: GhostBox): boolean {
+  if (inner.width <= 0 || inner.height <= 0) return false;
+  return (
+    inner.left >= outer.left - 1 &&
+    inner.top >= outer.top - 1 &&
+    inner.left + inner.width <= outer.left + outer.width + 1 &&
+    inner.top + inner.height <= outer.top + outer.height + 1
+  );
 }

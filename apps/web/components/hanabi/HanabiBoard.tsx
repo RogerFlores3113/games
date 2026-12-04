@@ -31,6 +31,10 @@ import { useHanabiAudio } from "./useHanabiAudio";
 import { useHandDrag } from "./useHandDrag";
 import { useDiscardDrag } from "./useDiscardDrag";
 import { useBoardZoom } from "./useBoardZoom";
+import { usePendingAction } from "./usePendingAction";
+import type { DropMeta } from "./useHandDrag";
+import { SENDING_LABEL, pendingActionFor } from "../../lib/hanabi-pending-action";
+import { useRoomStore } from "../../lib/room-store";
 
 export type HanabiActionRequest =
   | { type: "play"; cardId: string }
@@ -209,10 +213,36 @@ export function HanabiBoard({
 
   const ended = view.status === "ended";
 
+  // Panel r1 (motion #1 / realtime #1): the viewer's own move in flight.
+  // The server's refusal of a move arrives as an `error` frame the store
+  // records (room-store's `actionError`); see usePendingAction for how a
+  // move is confirmed, refused, timed out or lost to a dropped connection.
+  const actionError = useRoomStore((state) => state.actionError);
+  const pendingAction = usePendingAction({
+    game,
+    reconnecting,
+    ended,
+    actionError,
+    onRejected: (given) => {
+      if (given.cardId !== null) drag.dropOriginsRef.current.delete(given.cardId);
+    },
+  });
+  const inFlight = pendingAction.pending;
+
   // D-06: defense in depth — a click that slips past a disabled control
   // still never reaches onAction while the view is stale or the game ended.
-  function act(request: HanabiActionRequest): void {
+  // Panel r1: one play/discard/clue in flight at a time; a second waits
+  // (the drop zones and turn indicator say "Sending…"). Nothing is queued.
+  function act(request: HanabiActionRequest, meta?: DropMeta): void {
     if (reconnecting || ended) return;
+    const next = game !== null ? pendingActionFor(request, game, meta?.dropOffset ?? null) : null;
+    if (next !== null) {
+      if (inFlight !== null) {
+        if (next.cardId !== null) drag.dropOriginsRef.current.delete(next.cardId);
+        return;
+      }
+      pendingAction.begin(next);
+    }
     onAction(request);
   }
 
@@ -228,6 +258,13 @@ export function HanabiBoard({
   const boardZoom = useBoardZoom();
   const drag = useHandDrag({ game, ctx, onDropRequest: act, zoom: boardZoom });
   const discardDrag = useDiscardDrag({ game, ctx, onDropRequest: act, zoom: boardZoom });
+
+  // A new drag clears the last move's notice.
+  const dragging = drag.dragState !== null;
+  const { dismissNotice } = pendingAction;
+  useEffect(() => {
+    if (dragging) dismissNotice();
+  }, [dragging, dismissNotice]);
 
   if (!game) {
     return (
@@ -284,11 +321,13 @@ export function HanabiBoard({
 
   // D-16: only computed while a drag is in flight, so Table never carries
   // drop-zone highlight/reason styling outside an active drag.
+  // Panel r1: while a move is in flight both zones read "Sending…".
+  const sendingStatus = { enabled: false, reason: SENDING_LABEL };
   const dropStatus =
     drag.dragState !== null
       ? {
-          play: dropZoneStatus(game, "play", drag.dragState.cardId, ctx),
-          discard: dropZoneStatus(game, "discard", drag.dragState.cardId, ctx),
+          play: inFlight !== null ? sendingStatus : dropZoneStatus(game, "play", drag.dragState.cardId, ctx),
+          discard: inFlight !== null ? sendingStatus : dropZoneStatus(game, "discard", drag.dragState.cardId, ctx),
           hovered: drag.dragState.target.kind,
         }
       : null;
@@ -433,7 +472,7 @@ export function HanabiBoard({
               youSeatId={view.youSeatId}
               connected={view.youSeatId !== null ? isSeatConnected(view.seats, view.youSeatId) : true}
               isYourTurn={game.isYourTurn && !ended}
-              turnText={turnIndicatorText(game, view.seats, labelFor, ended)}
+              turnText={inFlight !== null && !ended ? SENDING_LABEL : turnIndicatorText(game, view.seats, labelFor, ended)}
               justCluedIds={justCluedIds}
               disabled={controlsDisabled}
               onKeyAction={handleKeyAction}
@@ -446,6 +485,10 @@ export function HanabiBoard({
               hintsVisible={hintsVisibleIds}
               accumulateHints={keepHints}
               tileColor={tileColorCss}
+              sendingCardId={inFlight?.cardId ?? null}
+              sendingOffset={inFlight?.dropOffset ?? null}
+              returningCardId={pendingAction.returningCardId}
+              notice={pendingAction.notice}
             />
           </div>
         </div>
@@ -453,7 +496,7 @@ export function HanabiBoard({
 
       <PhotoCredit credit={TABLE_IMAGE_CREDIT} theme="dark" />
 
-      <FlyToLayer game={game} reconnecting={reconnecting} suppressedCardIds={drag.droppedCardIdsRef} />
+      <FlyToLayer game={game} reconnecting={reconnecting} dropOrigins={drag.dropOriginsRef} />
 
       <SettingsModal
         open={settingsOpen}

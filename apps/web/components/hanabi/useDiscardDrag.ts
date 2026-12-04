@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { HanabiView } from "@games/rules";
 import type { ActionContext } from "../../lib/hanabi-visual-logic";
@@ -9,6 +9,9 @@ import type { Point, Rect } from "../../lib/hanabi-drag-logic";
 import type { DiscardDropRequest } from "../../lib/hanabi-discard-drag-logic";
 import { discardDropIndex, requestForDiscardDrop } from "../../lib/hanabi-discard-drag-logic";
 import { screenPxToBoardPx } from "../../lib/board-zoom";
+import { flipOffset, type FlipBox } from "../../lib/flip";
+import { CARD_DRAG_SCALE } from "../../lib/hanabi-pending-action";
+import { boxOf, freezeTransitions, playFromOffset } from "./flip-dom";
 
 /** D-27: a stale optimistic reorder is discarded (falls back to the
  * server's own order) once this much time has passed without a confirming
@@ -58,6 +61,10 @@ export function useDiscardDrag({ game, ctx, onDropRequest, zoom = 1 }: UseDiscar
   const draggingCardIdRef = useRef<string | null>(null);
   const draggingActiveRef = useRef(false);
   const pendingOrderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Panel r1 (motion #2): FLIP "first" boxes, captured just before the
+   * pile's on-screen order changes, plus the tile being dragged then. */
+  const flipFirstRef = useRef<Map<string, FlipBox> | null>(null);
+  const flipDraggedIdRef = useRef<string | null>(null);
 
   // Latest game/ctx/onDropRequest read via refs inside the window-level
   // pointer handlers (subscribed once, see the effect below) so a fresh
@@ -98,16 +105,56 @@ export function useDiscardDrag({ game, ctx, onDropRequest, zoom = 1 }: UseDiscar
     }
   }, []);
 
+  /** Panel r1 (motion #2): every registered tile's current on-screen box,
+   * including the dragged tile's live drag transform. */
+  function captureFlipFirst(draggedId: string | null): void {
+    const first = new Map<string, FlipBox>();
+    for (const [id, el] of tilesRef.current) first.set(id, boxOf(el));
+    flipFirstRef.current = first;
+    flipDraggedIdRef.current = draggedId;
+  }
+
+  function serverOrderKey(): string {
+    return gameRef.current?.discardOrder.join(",") ?? "";
+  }
+
   // D-27: clear the optimistic order whenever `game` changes identity (a
   // new server frame landed) — the server's own order is always
-  // authoritative.
+  // authoritative. Panel r1: a correction that changes the on-screen order
+  // slides (FLIP) instead of jumping.
   useEffect(() => {
+    if (pendingOrder !== null && pendingOrder.join(",") !== serverOrderKey()) captureFlipFirst(null);
     setPendingOrder(null);
     clearPendingOrderTimer();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game]);
 
   useEffect(() => clearPendingOrderTimer, [clearPendingOrderTimer]);
+
+  /**
+   * Panel r1 (motion #2): FLIP after the pile's optimistic order changes.
+   * Each tile animates from where it visibly was (the dragged tile from its
+   * drop point, settling from its lifted scale) to its new place. The
+   * tiles' `.drag-snap` transitions are cancelled first: they would start
+   * from the old transform on top of the new layout (the twitch) and would
+   * win over the animation in the cascade. Skipped under reduced motion.
+   */
+  useLayoutEffect(() => {
+    const first = flipFirstRef.current;
+    const draggedId = flipDraggedIdRef.current;
+    flipFirstRef.current = null;
+    flipDraggedIdRef.current = null;
+    if (first === null) return;
+    const tiles = Array.from(tilesRef.current.entries());
+    const thaw = freezeTransitions(tiles.map(([, el]) => el));
+    const lasts = tiles.map(([id, el]) => ({ id, el, box: boxOf(el) }));
+    thaw();
+    for (const { id, el, box } of lasts) {
+      const firstBox = first.get(id);
+      if (firstBox === undefined) continue;
+      playFromOffset(el, flipOffset(firstBox, box, zoomRef.current), id === draggedId ? CARD_DRAG_SCALE : 1);
+    }
+  }, [pendingOrder]);
 
   /**
    * Rule 1 fix (surfaced by the post-06.2-21 board-size follow-up): the
@@ -184,10 +231,12 @@ export function useDiscardDrag({ game, ctx, onDropRequest, zoom = 1 }: UseDiscar
       const request = requestForDiscardDrop(targetIndex, cardId, game.discardOrder);
 
       if (request !== null) {
+        captureFlipFirst(cardId);
         setPendingOrder(request.cardIds);
         clearPendingOrderTimer();
         pendingOrderTimerRef.current = setTimeout(() => {
           pendingOrderTimerRef.current = null;
+          if (request.cardIds.join(",") !== serverOrderKey()) captureFlipFirst(null);
           setPendingOrder(null);
         }, PENDING_ORDER_TIMEOUT_MS);
         // Exactly one call per pointerup that resolves a request.

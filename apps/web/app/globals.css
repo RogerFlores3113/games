@@ -1041,3 +1041,126 @@ body.expedition-gloves :is(input:not([type="checkbox"]):not([type="radio"]), tex
     animation: none;
   }
 }
+
+/* ======================================================================
+ * Hanabi motion polish (panel r1, motion/feel fixer). NEW RULES ONLY:
+ * nothing above this banner is changed here. Every animated class below
+ * has its prefers-reduced-motion pair in the @media block at the end.
+ * ====================================================================== */
+
+/*
+ * Own move in flight (motion #1): a dropped card stays at its drop point,
+ * set down just under rest scale, with a soft breathing card-glow ring until
+ * the server's next view resolves it (usually well under a second). The
+ * ring is drawn by the animation, which overrides the tile's inline resting
+ * shadow; under reduced motion a static outline carries the same signal.
+ */
+@keyframes card-sending-breathe {
+  from {
+    box-shadow: 0 0 0 2px var(--color-card-glow), 0 8px 24px 0 rgba(0, 0, 0, 0.5);
+  }
+  to {
+    box-shadow: 0 0 0 4px var(--color-card-glow), 0 8px 24px 0 rgba(0, 0, 0, 0.5);
+  }
+}
+
+.card-sending {
+  opacity: 0.88;
+  animation: card-sending-breathe 900ms ease-in-out infinite alternate;
+}
+
+/*
+ * A refused or lost move: the card slides home through .drag-snap while
+ * this shakes it sideways on the separate `translate` property, so the two
+ * compose instead of fighting over `transform`.
+ */
+@keyframes card-reject-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  20% {
+    translate: -5px 0;
+  }
+  40% {
+    translate: 5px 0;
+  }
+  60% {
+    translate: -3px 0;
+  }
+  80% {
+    translate: 3px 0;
+  }
+}
+
+.anim-card-reject {
+  animation: card-reject-shake 320ms ease-in-out 1;
+}
+
+/*
+ * Arrival (motion #3): a card that just landed on a played stack or the
+ * discard pile, for any player's move, pops once as the ghost touches down.
+ * Same card-glow hue as the stack-complete flash.
+ */
+@keyframes card-land {
+  0% {
+    transform: scale(1.14);
+    filter: brightness(1.5) drop-shadow(0 0 8px var(--color-card-glow));
+  }
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
+}
+
+.anim-card-land {
+  animation: card-land 340ms cubic-bezier(0.2, 0.8, 0.2, 1) 1;
+}
+
+/* The fly-to ghost now lands opaque on its exact tile: a single ease-out
+ * transform, overriding the original 450ms fade-out pair above. */
+.fly-to-ghost.fly-to-ghost-land {
+  transition: transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The one-line note above the own hand about the viewer's last move. */
+@keyframes action-notice-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.action-notice {
+  animation: action-notice-in 160ms ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-sending {
+    animation: none;
+    outline: 3px solid var(--color-card-glow);
+    outline-offset: 1px;
+  }
+
+  .anim-card-reject {
+    animation: none;
+  }
+
+  .anim-card-land {
+    animation: none;
+    outline: 2px solid var(--color-card-glow);
+    outline-offset: 1px;
+  }
+
+  .fly-to-ghost.fly-to-ghost-land {
+    transition: none;
+  }
+
+  .action-notice {
+    animation: none;
+  }
+}
