@@ -3,6 +3,7 @@ import type { CardFacts } from "../../lib/hanabi-visual-logic";
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
 import { CARD_LAYER } from "../../lib/hanabi-layers";
+import { CARD_DRAG_SCALE, CARD_SENDING_SCALE } from "../../lib/hanabi-pending-action";
 import { FireworkCardBack } from "./FireworkCard";
 import { OwnHintIndicator } from "./HintIndicator";
 
@@ -38,6 +39,15 @@ export interface OwnHandCardProps {
    * replacing, the drag-follow transform on the card itself below. Defaults
    * to 0 (no-op) for callers not mid-drag. */
   shiftOffsetPx?: number;
+  /** Panel r1 (motion #1): this card's play/discard is in flight. It stays
+   * where it was dropped (`sendingOffset`, pre-zoom px; null for a P/D key
+   * press, which holds it in its slot), set down slightly below rest scale
+   * with a soft breathing glow, until the server's next view resolves it. */
+  sending?: boolean;
+  sendingOffset?: { x: number; y: number } | null;
+  /** Panel r1 (motion #1): the move was refused or lost and the card is
+   * sliding home; plays a short shake alongside the `drag-snap` return. */
+  returning?: boolean;
 }
 
 // UI-SPEC targets 72x100 for a 5-suit hand; widened here to 88x112 (06.1-03
@@ -94,6 +104,9 @@ export function OwnHandCard({
   accumulateHints = false,
   tileColor = DEFAULT_TILE_COLOR,
   shiftOffsetPx = 0,
+  sending = false,
+  sendingOffset = null,
+  returning = false,
 }: OwnHandCardProps) {
   const hints = hintDisplayFor(facts, { accumulate: accumulateHints });
   const hasHints = hintsVisible && (hints.colorHints.length > 0 || hints.numberHints.length > 0);
@@ -111,10 +124,16 @@ export function OwnHandCard({
   // drop zone animates back to the slot through the `drag-snap` transition
   // (D-15) rather than an instant jump. `pointer-events: none` on the
   // moving layer keeps hit-testing on the zones beneath it during the drag.
+  // Panel r1 (motion #1): a sending card holds its drop point; going from
+  // dragging to sending keeps `drag-snap` on, so it settles from the lifted
+  // scale to the held scale in place rather than snapping home.
   const dragTransform =
     dragging && dragOffset
-      ? `translate(${dragOffset.x}px, ${dragOffset.y}px) scale(1.05)`
-      : undefined;
+      ? `translate(${dragOffset.x}px, ${dragOffset.y}px) scale(${CARD_DRAG_SCALE})`
+      : sending
+        ? `translate(${sendingOffset?.x ?? 0}px, ${sendingOffset?.y ?? 0}px) scale(${CARD_SENDING_SCALE})`
+        : undefined;
+  const lifted = dragging || sending;
 
   // DRAG-01/D-08: the shift-aside preview lives on a separate wrapper layer
   // from the drag-follow transform above — `.tile-shift` (globals.css) gives
@@ -152,6 +171,7 @@ export function OwnHandCard({
       data-testid={`own-hand-slot-${slotNumber}`}
       data-just-clued={String(justClued)}
       data-dragging={String(dragging)}
+      data-sending={String(sending)}
       data-hints={String(hasHints)}
       // HAND-02: no visible affordance names these shortcuts, but a
       // screen-reader/AT user tabbing to a tile can discover them here.
@@ -162,7 +182,9 @@ export function OwnHandCard({
       className={
         "relative inline-flex flex-col items-center justify-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] disabled:cursor-not-allowed" +
         (dragging ? " cursor-grabbing" : " cursor-grab") +
-        (dragging ? "" : " drag-snap")
+        (dragging ? "" : " drag-snap") +
+        (sending ? " card-sending" : "") +
+        (returning ? " anim-card-reject" : "")
       }
       style={{
         width: CARD_WIDTH,
@@ -174,8 +196,8 @@ export function OwnHandCard({
         boxShadow: dragging ? "0 8px 24px 0 rgba(0, 0, 0, 0.5), " + tileShadow : tileShadow,
         touchAction: "none",
         transform: dragTransform,
-        zIndex: dragging ? 50 : undefined,
-        pointerEvents: dragging ? "none" : undefined,
+        zIndex: lifted || returning ? 50 : undefined,
+        pointerEvents: lifted ? "none" : undefined,
         // Own stacking context (lib/hanabi-layers.ts): the CARD_LAYER
         // z-indexes below order this tile's layers only.
         isolation: "isolate",

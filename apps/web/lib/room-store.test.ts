@@ -130,6 +130,39 @@ describe("room-store", () => {
       expect(useRoomStore.getState().joinError).toBeNull();
     });
 
+    it('panel r1: "error" after being seated is recorded as actionError, with an increasing seq', () => {
+      useRoomStore.getState().applyServerMessage({ type: "state", view: makeView() });
+      useRoomStore.getState().applyServerMessage({
+        type: "error",
+        code: "bad_request",
+        gameError: { gameId: "hanabi", code: "not_your_turn" },
+      });
+      const first = useRoomStore.getState().actionError;
+      expect(first).toMatchObject({ code: "bad_request", gameErrorCode: "not_your_turn" });
+
+      useRoomStore.getState().applyServerMessage({ type: "error", code: "not_host" });
+      const second = useRoomStore.getState().actionError;
+      expect(second).toMatchObject({ code: "not_host", gameErrorCode: null });
+      expect(second!.seq).toBeGreaterThan(first!.seq);
+    });
+
+    it("panel r1: reset() clears actionError but never rewinds its seq", () => {
+      useRoomStore.getState().applyServerMessage({ type: "state", view: makeView() });
+      useRoomStore.getState().applyServerMessage({ type: "error", code: "not_host" });
+      const before = useRoomStore.getState().actionError!.seq;
+      useRoomStore.getState().reset();
+      expect(useRoomStore.getState().actionError).toBeNull();
+      useRoomStore.getState().applyServerMessage({ type: "state", view: makeView() });
+      useRoomStore.getState().applyServerMessage({ type: "error", code: "not_host" });
+      expect(useRoomStore.getState().actionError!.seq).toBeGreaterThan(before);
+    });
+
+    it('panel r1: an "error" while joining is a failed join, not an actionError', () => {
+      useRoomStore.getState().setStatus("joining");
+      useRoomStore.getState().applyServerMessage({ type: "error", code: "bad_request" });
+      expect(useRoomStore.getState().actionError).toBeNull();
+    });
+
     it('"error" while reconnecting also sets status join_failed (same as "joining")', () => {
       useRoomStore.getState().applyServerMessage({ type: "state", view: makeView() });
       useRoomStore.getState().setStatus("reconnecting");
