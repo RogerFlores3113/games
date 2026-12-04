@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import type { CardFacts } from "../../lib/hanabi-visual-logic";
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
+import { CARD_LAYER } from "../../lib/hanabi-layers";
 import { FireworkCardBack } from "./FireworkCard";
 import { OwnHintIndicator } from "./HintIndicator";
 
@@ -175,9 +176,15 @@ export function OwnHandCard({
         transform: dragTransform,
         zIndex: dragging ? 50 : undefined,
         pointerEvents: dragging ? "none" : undefined,
+        // Own stacking context (lib/hanabi-layers.ts): the CARD_LAYER
+        // z-indexes below order this tile's layers only.
+        isolation: "isolate",
       }}
     >
-      <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md">
+      <span
+        className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md"
+        style={{ zIndex: CARD_LAYER.art }}
+      >
         <FireworkCardBack width={CARD_WIDTH} height={CARD_HEIGHT} />
       </span>
 
@@ -190,7 +197,7 @@ export function OwnHandCard({
         aria-hidden="true"
         data-testid={`tile-color-overlay-own-hand-slot-${slotNumber}`}
         className="pointer-events-none absolute inset-0 rounded-md"
-        style={{ backgroundColor: tileColor }}
+        style={{ backgroundColor: tileColor, zIndex: CARD_LAYER.tint }}
       />
 
       <OwnHintIndicator
@@ -202,15 +209,25 @@ export function OwnHandCard({
         testId={`own-hand-slot-${slotNumber}-hints`}
       />
 
+      {/* The slot index used to be a "Slot N" chip in the middle of the
+          card, the most prominent thing on it, competing with the clue
+          marks. It is now a small muted index in the top-right corner (the
+          hint glyph chip is top-centre, the clue numeral bottom-right).
+          The sr-only "Slot " keeps the button's accessible name "Slot N". */}
       <span
-        className="relative z-10 rounded px-[length:var(--space-xs)] text-[length:var(--text-label)] font-semibold"
+        data-testid={`own-hand-slot-${slotNumber}-index`}
+        className="pointer-events-none absolute rounded font-semibold"
         style={{
-          backgroundColor: "var(--color-surface)",
+          top: 3,
+          right: 5,
+          fontSize: 11,
+          lineHeight: "14px",
           color: "var(--color-text-muted)",
-          lineHeight: "var(--text-label--line-height)",
+          zIndex: CARD_LAYER.label,
         }}
       >
-        {`Slot ${slotNumber}`}
+        <span className="sr-only">Slot </span>
+        {slotNumber}
       </span>
 
       {justClued && (
@@ -218,7 +235,7 @@ export function OwnHandCard({
           aria-hidden="true"
           data-testid={`clue-pulse-own-hand-slot-${slotNumber}`}
           className="anim-clue-touch pointer-events-none absolute inset-0 rounded-md"
-          style={{ "--clue-pulse-color": cluePulseColorFor(facts) } as CSSProperties}
+          style={{ "--clue-pulse-color": cluePulseColorFor(facts), zIndex: CARD_LAYER.pulse } as CSSProperties}
         />
       )}
     </button>

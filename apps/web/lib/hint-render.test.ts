@@ -16,7 +16,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CardFacts } from "./hanabi-visual-logic";
-import { OwnHintIndicator, TeammateHintIndicator } from "../components/hanabi/HintIndicator";
+import { hintGlyphSizeFor, OwnHintIndicator, TeammateHintIndicator } from "../components/hanabi/HintIndicator";
 
 const SOURCE_PATH = fileURLToPath(new URL("../components/hanabi/HintIndicator.tsx", import.meta.url));
 const source = readFileSync(SOURCE_PATH, "utf-8");
@@ -223,5 +223,43 @@ describe("hint-render", () => {
       .join("\n");
     const hexMatches = withoutComments.match(/#[0-9A-Fa-f]{3,8}/g) ?? [];
     expect(hexMatches.length).toBe(0);
+  });
+});
+
+// 2026-12 polish pass (visual/accessibility review): the colourblind-safe
+// glyph that rides with a colour clue was 12px at 35% opacity, so a
+// red-green colourblind player effectively read the ring hue alone.
+describe("hint colour glyph legibility", () => {
+  it("renders the clued colour's glyph at full opacity on a dark chip, sized to the card", () => {
+    const markup = renderToStaticMarkup(
+      createElement(OwnHintIndicator, { facts: COLOR_ONLY, visible: true, width: 88, height: 100, testId: "hint-glyph-1" }),
+    );
+    expect(markup).toContain('data-testid="hint-color-glyphs"');
+    expect(markup).not.toMatch(/data-testid="hint-color-glyphs"[^>]*opacity/);
+    expect(markup).toMatch(/data-testid="hint-color-glyphs"[^>]*background-color:var\(--color-bg\)/);
+    expect(markup).toContain(`width="${hintGlyphSizeFor(88, 1)}"`);
+    // Still no suit-identity marker on the glyph (D-15).
+    expect(markup).not.toContain("data-glyph");
+  });
+
+  it("a number-only clue renders no glyph chip", () => {
+    const markup = renderToStaticMarkup(
+      createElement(OwnHintIndicator, { facts: NUMBER_ONLY, visible: true, width: 88, height: 100, testId: "hint-glyph-2" }),
+    );
+    expect(markup).not.toContain("hint-color-glyphs");
+  });
+
+  it("hintGlyphSizeFor: a fifth of the card width, never below 10px, and a row of glyphs fits inside the card", () => {
+    expect(hintGlyphSizeFor(88, 1)).toBe(18);
+    expect(hintGlyphSizeFor(64, 1)).toBe(13);
+    expect(hintGlyphSizeFor(20, 1)).toBe(10);
+    for (const width of [64, 88]) {
+      for (let count = 1; count <= 6; count += 1) {
+        const size = hintGlyphSizeFor(width, count);
+        expect(size).toBeGreaterThanOrEqual(10);
+        expect(size).toBeLessThanOrEqual(hintGlyphSizeFor(width, 1));
+        if (count <= 4) expect(count * size + (count - 1) * 2 + 12).toBeLessThanOrEqual(width);
+      }
+    }
   });
 });

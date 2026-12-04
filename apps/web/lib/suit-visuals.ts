@@ -270,6 +270,14 @@ export function burstLayoutForRank(rank: 1 | 2 | 3 | 4 | 5): readonly BurstPlace
  * frame reads as evenly inset on all four sides at every render size (own
  * hand, deck counter) instead of a fixed-pixel inset that only happened to
  * look even at one specific aspect ratio.
+ *
+ * Contrast (2026-12 polish pass, visual/accessibility review): both frame
+ * lines used to be `--color-border` on `--color-bg`, about 1.4:1, so the
+ * frame was effectively invisible and every hidden card read as a blank dark
+ * box. They are now `--color-text-muted` at partial opacity: the outer edge
+ * at 0.7 (about 3.5:1 on `--color-bg`, above the 3:1 non-text UI bar) and
+ * the inner mat line at 0.45 (about 2:1), so the mat still reads as the
+ * quieter of the two. Shape, square corners and empty interior unchanged.
  */
 export const CARD_BACK_ART: CardBackArt = {
   viewBox: "0 0 100 100",
@@ -279,16 +287,16 @@ export const CARD_BACK_ART: CardBackArt = {
     // from every edge.
     {
       d: "M0 0H100V100H0Z M2 2H98V98H2Z",
-      fillVar: "var(--color-border)",
-      opacity: 1,
+      fillVar: "var(--color-text-muted)",
+      opacity: 0.7,
       fillRule: "evenodd",
     },
     // Inset inner outline, evenly inset from the outer edge on all sides —
     // the "picture frame" mat line, with nothing drawn inside it.
     {
       d: "M14 14H86V86H14Z M18 18H82V82H18Z",
-      fillVar: "var(--color-border)",
-      opacity: 1,
+      fillVar: "var(--color-text-muted)",
+      opacity: 0.45,
       fillRule: "evenodd",
     },
   ],

@@ -5,6 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { Group, X } from "lucide-react";
 import type { HanabiView, Variant } from "@games/rules";
 import { applyPendingOrder } from "../../lib/hanabi-discard-drag-logic";
+import { BOARD_LAYER } from "../../lib/hanabi-layers";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
 import { FireworkCardFace } from "./FireworkCard";
 import type { DiscardDragState } from "./useDiscardDrag";
@@ -110,7 +111,9 @@ export function DiscardOverlay({
     <div
       data-testid="discard-overlay"
       className="fixed inset-0 flex items-center justify-center p-[length:var(--space-md)]"
-      style={{ background: "rgba(11, 15, 26, 0.7)" }}
+      // BOARD_LAYER.overlay: above the board chrome, the tiles and the clue
+      // popover, below the settings modal (lib/hanabi-layers.ts).
+      style={{ background: "rgba(11, 15, 26, 0.7)", zIndex: BOARD_LAYER.overlay }}
       onClick={onClose}
     >
       <div
