@@ -2,6 +2,10 @@ import type { Suit } from "@games/rules";
 import { burstLayoutForRank, CARD_BACK_ART, SUIT_VISUALS } from "../../lib/suit-visuals";
 import { SuitGlyph } from "./SuitGlyph";
 
+/** Panel round 2 (visual #9): a 1px light hairline drawn outside a face-up
+ * card's black outline (the outline colour and the wood are unchanged). */
+export const CARD_FACE_HAIRLINE = "0 0 0 1px color-mix(in srgb, var(--color-text) 24%, transparent)";
+
 export interface FireworkCardFaceProps {
   suit: Suit;
   rank: 1 | 2 | 3 | 4 | 5;
@@ -70,6 +74,11 @@ export function FireworkCardFace({
         width,
         height,
         backgroundColor: "var(--color-surface)",
+        // Panel round 2 (visual #9): a faint light hairline just outside the
+        // black outline, so a face-up card separates from the dark wood.
+        // A box-shadow, so it takes no layout space; outside this span's
+        // overflow clip; identical for every card (no identity signal).
+        boxShadow: CARD_FACE_HAIRLINE,
       }}
     >
       {layout.map((placement, index) => {

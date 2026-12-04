@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { FireworkCardBack, FireworkCardFace } from "../components/hanabi/FireworkCard";
+import { CARD_FACE_HAIRLINE, FireworkCardBack, FireworkCardFace } from "../components/hanabi/FireworkCard";
 
 const SOURCE_PATH = fileURLToPath(new URL("../components/hanabi/FireworkCard.tsx", import.meta.url));
 const source = readFileSync(SOURCE_PATH, "utf-8");
@@ -173,5 +173,13 @@ describe("firework-card-render", () => {
       expect(markup).not.toContain("data-glyph");
       expect(markup).toContain('opacity="0.7"');
     }
+  });
+
+  it("panel round 2: a face carries a light 1px hairline outside its unchanged black outline", () => {
+    const markup = renderToStaticMarkup(createElement(FireworkCardFace, { suit: "red", rank: 3, width: 64, height: 78 }));
+    const outer = /^<span[^>]*style="([^"]*)"/.exec(markup)![1]!;
+    expect(outer).toContain("box-shadow:0 0 0 1px color-mix(in srgb, var(--color-text) 24%, transparent)");
+    expect(CARD_FACE_HAIRLINE).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(markup).toContain("border:2px solid var(--color-token-disc)");
   });
 });
