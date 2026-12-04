@@ -188,6 +188,21 @@ describe("token-render: TokenColumn", () => {
     expect(countOccurrences(markup, 'data-testid="fuse-token"')).toBe(MAX_FUSE_TOKENS);
   });
 
+  it("panel round 1: the first render (refresh/reconnect) never flashes a lost fuse", () => {
+    const markup = renderToStaticMarkup(createElement(TokenColumn, { clueTokens: 8, fusesRemaining: 1 }));
+    expect(markup).not.toContain('data-testid="fuse-token-lost"');
+    expect(markup).not.toContain("anim-fuse-lost");
+  });
+
+  it("panel round 1: a lost fuse flares inside its own empty slot via .anim-fuse-lost, under its own testid", () => {
+    // Runtime-only (driven by a fuse-count drop after mount), so this pins
+    // the wiring in source: the flare sits inside the empty slot and never
+    // reuses the `fuse-token` testid that counts remaining fuses.
+    expect(tokenColumnSource).toContain('data-testid="fuse-token-lost" className="anim-fuse-lost"');
+    expect(tokenColumnSource).toContain("FUSE_LOST_FLASH_MS");
+    expect(tokenColumnSource).toContain("lostFuseSlots(");
+  });
+
   it("renders clue tokens and fuse tokens as two runs within one right-hand token area", () => {
     const markup = renderToStaticMarkup(createElement(TokenColumn, { clueTokens: 2, fusesRemaining: 1 }));
     const clueIndex = markup.indexOf('data-testid="clue-tokens"');

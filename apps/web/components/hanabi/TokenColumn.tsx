@@ -1,3 +1,7 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FUSE_LOST_FLASH_MS, lostFuseSlots } from "../../lib/hanabi-action-log";
 import {
   CLUE_TOKEN_COLUMNS,
   MAX_CLUE_TOKENS,
@@ -43,10 +47,44 @@ const FUSE_RUN_HEIGHT_PX = tokenRunHeightPx(MAX_FUSE_TOKENS, 1);
  * Filled slots are clamped to `MAX_CLUE_TOKENS`/`MAX_FUSE_TOKENS`
  * (T-06.2-35) so a malformed frame reporting an out-of-range count cannot
  * grow the reserved box past its fixed footprint.
+ *
+ * Panel round 1 (misplay feedback): when the fuse count drops after mount,
+ * the slot that just emptied briefly hosts the lost token wrapped in
+ * `.anim-fuse-lost` (globals.css: a red flare that shrinks away) for
+ * `FUSE_LOST_FLASH_MS`, then renders empty again — the slot's resting state
+ * is still exactly D-19's "removed, never left behind". The first render
+ * (refresh, reconnect) never flashes. The flaring token carries its own
+ * testid, so `fuse-token` still counts only the fuses that remain.
  */
 export function TokenColumn({ clueTokens, fusesRemaining }: TokenColumnProps) {
   const clueSlotsFilled = Math.max(0, Math.min(clueTokens, MAX_CLUE_TOKENS));
   const fuseSlotsFilled = Math.max(0, Math.min(fusesRemaining, MAX_FUSE_TOKENS));
+
+  const prevFusesRef = useRef<number | null>(null);
+  const [lostSlots, setLostSlots] = useState<ReadonlySet<number>>(new Set());
+  const lostClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (lostClearTimerRef.current !== null) clearTimeout(lostClearTimerRef.current);
+    },
+    [],
+  );
+
+  // Same "timer in a ref, not the effect's cleanup" shape as Table.tsx's
+  // stack flash (WR-01), so a frame inside the window cannot cancel it.
+  useEffect(() => {
+    const prev = prevFusesRef.current;
+    prevFusesRef.current = fuseSlotsFilled;
+    const slots = lostFuseSlots(prev, fuseSlotsFilled);
+    if (slots.length === 0) return;
+    setLostSlots(new Set(slots));
+    if (lostClearTimerRef.current !== null) clearTimeout(lostClearTimerRef.current);
+    lostClearTimerRef.current = setTimeout(() => {
+      lostClearTimerRef.current = null;
+      setLostSlots(new Set());
+    }, FUSE_LOST_FLASH_MS);
+  }, [fuseSlotsFilled]);
 
   return (
     <div
@@ -88,7 +126,13 @@ export function TokenColumn({ clueTokens, fusesRemaining }: TokenColumnProps) {
                 key={i}
                 data-testid="fuse-token-slot-empty"
                 style={{ width: TOKEN_DISC_PX, height: TOKEN_DISC_PX }}
-              />
+              >
+                {lostSlots.has(i) && (
+                  <span data-testid="fuse-token-lost" className="anim-fuse-lost">
+                    <FuseTokenArt size={TOKEN_DISC_PX} />
+                  </span>
+                )}
+              </span>
             ),
           )}
         </div>
