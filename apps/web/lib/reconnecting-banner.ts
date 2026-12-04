@@ -15,6 +15,22 @@ export const RETRY_PRESS_COOLDOWN_MS = 2_000;
  * read as a fault. Input is still turned off at once (D-06). */
 export const RECONNECTING_INDICATOR_DELAY_MS = 400;
 
+/**
+ * The reconnect ceiling a socket actually uses. A game that does not opt in
+ * (`profileCapMs` undefined, e.g. Expedition) keeps partysocket's own 30s
+ * ceiling whatever the environment says. For a game that opts in, the
+ * test-only `NEXT_PUBLIC_RECONNECT_CAP_MS` override (a positive integer;
+ * anything else is ignored) replaces the profile's value, the same D-15
+ * pattern the heartbeat overrides use: the e2e suite sets it high so a spec
+ * can prove that only the visibility handler reseated a tab.
+ */
+export function resolveReconnectCapMs(profileCapMs: number | undefined, override: string | undefined): number | undefined {
+  if (profileCapMs === undefined) return undefined;
+  if (override === undefined || !/^\d+$/.test(override.trim())) return profileCapMs;
+  const parsed = Number(override.trim());
+  return parsed > 0 ? parsed : profileCapMs;
+}
+
 export interface ReconnectingBannerCopy {
   title: string;
   /** `null` renders the original single-line banner. */

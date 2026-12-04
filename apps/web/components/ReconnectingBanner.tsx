@@ -54,6 +54,68 @@ export function ReconnectingBanner({ onRetry, seatHeld = false }: ReconnectingBa
 
   const copy = reconnectingBannerCopy({ seatHeld, escalated });
 
+  function handleRetry(retry: () => void): void {
+    // A short cooldown so a burst of presses can't tear down each fresh
+    // handshake before it has a chance to finish.
+    setRetryCoolingDown(true);
+    if (cooldownTimerRef.current !== null) clearTimeout(cooldownTimerRef.current);
+    cooldownTimerRef.current = setTimeout(() => {
+      cooldownTimerRef.current = null;
+      setRetryCoolingDown(false);
+    }, RETRY_PRESS_COOLDOWN_MS);
+    retry();
+  }
+
+  if (seatHeld && copy.detail !== null) {
+    // Panel r2: Hanabi's seat-held banner is one compact line (about 30px
+    // tall instead of about 76px), so it covers as little of the teammates'
+    // band as possible while the player waits. The "Try now" button is
+    // text-label high; a transparent extender keeps its touch target at
+    // least 44px (the fix(06.2-10) pattern, inside the button).
+    return (
+      <div
+        role="status"
+        data-testid="reconnecting-banner"
+        data-compact="true"
+        className="fixed left-1/2 top-[length:var(--space-xs)] z-40 flex -translate-x-1/2 items-center gap-[length:var(--space-sm)] whitespace-nowrap rounded-md border px-[length:var(--space-sm)] py-[length:var(--space-xs)] shadow-lg"
+        style={{ backgroundColor: "var(--color-surface)", borderColor: "var(--color-border)" }}
+      >
+        <span
+          aria-hidden="true"
+          className="inline-block h-2 w-2 flex-none rounded-full"
+          style={{ backgroundColor: "var(--color-status-disconnected)" }}
+        />
+        <span
+          data-testid="reconnecting-banner-title"
+          className="text-[length:var(--text-label)] font-semibold"
+          style={{ color: "var(--color-text)", lineHeight: "var(--text-label--line-height)" }}
+        >
+          {copy.title}
+        </span>
+        <span
+          data-testid="reconnecting-banner-detail"
+          className="text-[length:var(--text-label)]"
+          style={{ color: "var(--color-text-muted)", lineHeight: "var(--text-label--line-height)" }}
+        >
+          {copy.detail}
+        </span>
+        {onRetry !== undefined && (
+          <button
+            type="button"
+            data-testid="reconnect-now-button"
+            disabled={retryCoolingDown}
+            onClick={() => handleRetry(onRetry)}
+            className="relative flex-none rounded border border-[var(--color-border)] bg-transparent px-[length:var(--space-sm)] text-[length:var(--text-label)] font-semibold text-[var(--color-text)] transition-colors hover:bg-[var(--color-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] disabled:cursor-not-allowed disabled:text-[var(--color-text-muted)]"
+            style={{ lineHeight: "var(--text-label--line-height)", minWidth: "var(--size-touch-min)" }}
+          >
+            <span aria-hidden="true" className="absolute" style={{ inset: "-12px -4px" }} />
+            {retryCoolingDown ? "Trying…" : "Try now"}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       role="status"
@@ -97,17 +159,7 @@ export function ReconnectingBanner({ onRetry, seatHeld = false }: ReconnectingBa
           data-testid="reconnect-now-button"
           className="ml-auto flex-none"
           disabled={retryCoolingDown}
-          onClick={() => {
-            // A short cooldown so a burst of presses can't tear down each
-            // fresh handshake before it has a chance to finish.
-            setRetryCoolingDown(true);
-            if (cooldownTimerRef.current !== null) clearTimeout(cooldownTimerRef.current);
-            cooldownTimerRef.current = setTimeout(() => {
-              cooldownTimerRef.current = null;
-              setRetryCoolingDown(false);
-            }, RETRY_PRESS_COOLDOWN_MS);
-            onRetry();
-          }}
+          onClick={() => handleRetry(onRetry)}
         >
           {retryCoolingDown ? "Trying…" : "Try now"}
         </Button>

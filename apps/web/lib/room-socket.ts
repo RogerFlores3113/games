@@ -25,6 +25,7 @@ import {
 } from "./heartbeat";
 import { useRoomStore } from "./room-store";
 import { useDevStore } from "./dev/dev-store";
+import { resolveReconnectCapMs } from "./reconnecting-banner";
 
 /**
  * Default matches `wrangler dev`'s local port (see `.env.example`). Plan 11
@@ -39,6 +40,10 @@ const HEARTBEAT_TIMING = resolveClientHeartbeatTiming(
   process.env.NEXT_PUBLIC_HEARTBEAT_INTERVAL_MS,
   process.env.NEXT_PUBLIC_HEARTBEAT_PONG_TIMEOUT_MS,
 );
+
+// Same D-15 pattern: a test-only override of an opted-in game's reconnect
+// ceiling (see resolveReconnectCapMs). Unset in production.
+const RECONNECT_CAP_OVERRIDE_MS = process.env.NEXT_PUBLIC_RECONNECT_CAP_MS;
 
 export interface UseRoomSocketOptions {
   code: string;
@@ -86,8 +91,9 @@ export function useRoomSocket({
   reconnectCapMs,
   verifyOnResume = false,
 }: UseRoomSocketOptions): RoomSocketHandle {
-  const reconnectCapMsRef = useRef(reconnectCapMs);
-  reconnectCapMsRef.current = reconnectCapMs;
+  const effectiveCapMs = resolveReconnectCapMs(reconnectCapMs, RECONNECT_CAP_OVERRIDE_MS);
+  const reconnectCapMsRef = useRef(effectiveCapMs);
+  reconnectCapMsRef.current = effectiveCapMs;
   const verifyOnResumeRef = useRef(verifyOnResume);
   verifyOnResumeRef.current = verifyOnResume;
   // True from a resume `"verify"` until the next inbound frame (or a close/

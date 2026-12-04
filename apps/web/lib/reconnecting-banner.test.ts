@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReconnectingBanner } from "../components/ReconnectingBanner";
 import { CONNECTION_PROFILES } from "../components/game-ui";
-import { reconnectingBannerCopy } from "./reconnecting-banner";
+import { reconnectingBannerCopy, resolveReconnectCapMs } from "./reconnecting-banner";
 
 // The banner's markup before the opt-in props existed. Expedition and the
 // shared lobby render it with no props and must get exactly this.
@@ -51,9 +51,33 @@ describe("ReconnectingBanner", () => {
     expect(markup).not.toContain('disabled=""');
   });
 
+  it("Hanabi's seat-held banner is one compact line with a touch-sized Try now", () => {
+    const markup = renderToStaticMarkup(createElement(ReconnectingBanner, { onRetry: () => {}, seatHeld: true }));
+    expect(markup).toContain('data-compact="true"');
+    expect(markup).toContain("whitespace-nowrap");
+    expect(markup).not.toContain("p-[length:var(--space-md)]");
+    expect(markup).toMatch(/data-testid="reconnect-now-button"[^>]*min-width:var\(--size-touch-min\)/);
+  });
+
   it("no button without onRetry", () => {
     const markup = renderToStaticMarkup(createElement(ReconnectingBanner, { seatHeld: true }));
     expect(markup).not.toContain("<button");
+  });
+});
+
+describe("resolveReconnectCapMs", () => {
+  it("a game that does not opt in keeps partysocket's ceiling, override or not", () => {
+    expect(resolveReconnectCapMs(undefined, undefined)).toBeUndefined();
+    expect(resolveReconnectCapMs(undefined, "600000")).toBeUndefined();
+  });
+
+  it("an opted-in game uses its profile value unless a valid positive override is set", () => {
+    expect(resolveReconnectCapMs(8000, undefined)).toBe(8000);
+    expect(resolveReconnectCapMs(8000, "600000")).toBe(600000);
+    expect(resolveReconnectCapMs(8000, " 1500 ")).toBe(1500);
+    for (const bad of ["", "0", "-5", "abc", "1.5"]) {
+      expect(resolveReconnectCapMs(8000, bad)).toBe(8000);
+    }
   });
 });
 

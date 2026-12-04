@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import {
+  clickTileDirectly,
   createRoom,
   discardOwnHandSlot,
   emulateVisibility,
+  expectBoardConnected,
   expectSeatCount,
   freezePage,
   giveAnyLegalClue,
@@ -357,10 +359,12 @@ test.describe("Phase 5 reconnect hardening (RT-04 + RT-06 + D-14)", () => {
     await expect(droppingPage.getByTestId("own-hand-slot-1")).toBeDisabled();
     // UAT gap 16: the deleted CluePicker's persistent give-clue-button is
     // gone — reconnecting's illegality now shows as the quick-clue popover
-    // simply not opening at all on a tile click.
+    // simply not opening at all on a tile click. The seat-held banner may
+    // cover a tile's centre, so the click goes to the tile itself (a real
+    // click would wait on the banner until the test timed out).
     const droppingTeammateTile = droppingPage.locator('[data-testid^="other-hand-card-"]').first();
     if ((await droppingTeammateTile.count()) > 0) {
-      await droppingTeammateTile.click();
+      await clickTileDirectly(droppingTeammateTile);
       await expect(droppingPage.getByTestId("tile-clue-popover")).toHaveCount(0);
     }
     await expect(droppingPage.getByText(/Connecting to room/)).toHaveCount(0);
@@ -376,7 +380,8 @@ test.describe("Phase 5 reconnect hardening (RT-04 + RT-06 + D-14)", () => {
 
     await droppingContext.setOffline(false);
 
-    await expect(droppingPage.getByTestId("reconnecting-banner")).toHaveCount(0, { timeout: 15_000 });
+    await expectBoardConnected(droppingPage, 15_000);
+    await expect(droppingPage.getByTestId("reconnecting-banner")).toHaveCount(0);
     await expect(droppingPage.getByTestId("turn-indicator")).toHaveText("Your turn");
     await expect(droppingPage.getByTestId("clue-tokens")).toHaveText(droppingClueTokensBefore);
     await expect(droppingPage.getByTestId("deck-count")).toHaveText(droppingDeckCountBefore);
@@ -449,12 +454,17 @@ test.describe("Phase 5 reconnect hardening (RT-04 + RT-06 + D-14)", () => {
     }
     // Network is back but (with `online` swallowed above) nothing has told
     // the hook yet: the tab must still be showing the reconnecting banner.
+    // (Hanabi's own 8s reconnect ceiling would redial on its own timer; the
+    // e2e web server pushes it out of reach with NEXT_PUBLIC_RECONNECT_CAP_MS,
+    // see playwright.config.ts, so only the handler below can reseat.)
     await expect(sleeper.getByTestId("reconnecting-banner")).toBeVisible();
+    await expect(sleeper.getByTestId("hanabi-board")).toHaveAttribute("data-reconnecting", "true");
     await emulateVisibility(sleeper, "visible");
 
     // D-01: the visibility change alone must reseat the tab promptly — well
     // inside partysocket's current backoff interval.
-    await expect(sleeper.getByTestId("reconnecting-banner")).toHaveCount(0, { timeout: 4_000 });
+    await expectBoardConnected(sleeper, 4_000);
+    await expect(sleeper.getByTestId("reconnecting-banner")).toHaveCount(0);
     await expect(sleeper.getByTestId("own-hand")).toBeVisible();
     await expect(sleeper.getByTestId("turn-indicator")).toHaveText(sleeperTurnIndicatorBefore);
 
