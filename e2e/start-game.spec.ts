@@ -322,8 +322,12 @@ test.describe("start game (ROOM-06 + D-10 + D-13 + D-02/D-03 Hanabi board)", () 
         // WR-02: the turn indicator never names a turn after the game ended.
         await expect(page.getByTestId("turn-indicator")).toHaveText("Game over");
 
-        const scoreRegex = new RegExp(`^Final score: (\\d+) / ${maxScore} — .+$`);
+        // 2026-12 polish: the score is the headline ("N / max", with an
+        // sr-only "Final score: " prefix) and the band moved to its own
+        // verdict line.
+        const scoreRegex = new RegExp(`^Final score: (\\d+) / ${maxScore}$`);
         await expect(page.getByTestId("final-score")).toHaveText(scoreRegex);
+        await expect(page.getByTestId("final-verdict")).toHaveText(/^\S.+/);
         const finalScoreText = (await page.getByTestId("final-score").textContent()) ?? "";
         const match = finalScoreText.match(scoreRegex);
         expect(match, `could not parse final score from "${finalScoreText}"`).not.toBeNull();

@@ -470,7 +470,14 @@ export function HanabiBoard({
         onDeleteRoom={onDeleteRoom}
       />
 
-      {ended && <EndOverlay game={game} isHost={isHost} onRestartLobby={onRestartLobby} />}
+      {ended && (
+        <EndOverlay
+          game={game}
+          isHost={isHost}
+          onRestartLobby={onRestartLobby}
+          hostLabel={view.hostSeatId ? labelFor(view.hostSeatId) : undefined}
+        />
+      )}
     </main>
   );
 }
