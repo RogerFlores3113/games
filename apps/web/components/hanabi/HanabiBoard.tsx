@@ -407,6 +407,8 @@ export function HanabiBoard({
             onGroupDiscardBySuit={controlsDisabled ? undefined : handleGroupDiscardBySuit}
             turnSignText={turnSignText(game, labelFor, ended)}
             isYourTurn={game.isYourTurn && !ended}
+            labelFor={labelFor}
+            reconnecting={reconnecting}
           />
         </div>
 
