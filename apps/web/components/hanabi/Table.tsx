@@ -8,6 +8,7 @@ import { maxScoreFor, nextPlayableRank, variantConfig } from "@games/rules";
 import {
   discardOverflow,
   MISPLAY_MARK_MS,
+  misplayedCardIds,
   newlyMisplayedCardIds,
   recentActionLog,
   type ActionLogLine,
@@ -38,7 +39,7 @@ import {
   TURN_SIGN_WIDTH_PX,
 } from "../../lib/layout-budget";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
-import { DiscardOverlay } from "./DiscardOverlay";
+import { DiscardOverlay, MisplayNotch } from "./DiscardOverlay";
 import { FireworkCardBack, FireworkCardFace } from "./FireworkCard";
 import { PlayedStack } from "./PlayedStack";
 import { TokenColumn } from "./TokenColumn";
@@ -89,10 +90,40 @@ export interface TableProps {
   reconnecting?: boolean;
 }
 
-/** Room reserved at the top of the turn-sign box for the turn text itself
- * (two Label lines, so a long "{name}'s turn" can still wrap) before the
- * action log starts below it. */
-const TURN_TEXT_RESERVE_PX = 46;
+/**
+ * Panel round 2 (visual #2): the turn sign's hierarchy. The turn text is
+ * the box's headline: 18px (15px once "{name}'s turn" is long enough to
+ * need it), at most two lines, with the action log below a hairline
+ * divider in a smaller 12px caption. Round 1 had the turn at 14px muted and
+ * the newest log line at 14px full colour, so the log out-shouted the turn,
+ * and a 24-character name wrapped to three lines and ran into the log.
+ */
+const TURN_TEXT_LINE_PX = 22;
+const TURN_TEXT_LONG_LINE_PX = 19;
+/** Past this many characters "{name}'s turn" drops to the smaller size, so
+ * the longest name (24 characters) still fits the two clamped lines. */
+const TURN_TEXT_LONG_CHARS = 16;
+/** Room reserved at the top of the turn-sign box for the turn text (two
+ * clamped 22px lines) before the log's divider. */
+const TURN_TEXT_RESERVE_PX = 2 * TURN_TEXT_LINE_PX + 4;
+const LOG_FONT_PX = 12;
+const LOG_LINE_PX = 16;
+
+/** Turn-sign type size for a given text: 18px, or 15px for a long name. */
+export function turnSignFontPx(text: string): { fontSize: number; lineHeight: number } {
+  return text.length > TURN_TEXT_LONG_CHARS
+    ? { fontSize: 15, lineHeight: TURN_TEXT_LONG_LINE_PX }
+    : { fontSize: 18, lineHeight: TURN_TEXT_LINE_PX };
+}
+
+/** "{name}'s turn" split so the name can take full colour and the
+ * "'s turn" suffix stay muted; any other text is returned whole. */
+function splitTurnText(text: string): { name: string; suffix: string } {
+  const suffix = "'s turn";
+  return text.endsWith(suffix) && text.length > suffix.length
+    ? { name: text.slice(0, -suffix.length), suffix }
+    : { name: text, suffix: "" };
+}
 
 function toneColor(tone: ActionLogLine["tone"], newest: boolean): string {
   if (tone === "misplay") return "var(--color-destructive)";
@@ -104,22 +135,30 @@ function toneColor(tone: ActionLogLine["tone"], newest: boolean): string {
  * few non-draw moves, newest first, inside the turn sign's own fixed
  * TURN_SIGN_WIDTH_PX x TURN_SIGN_HEIGHT_PX reservation (no new layout
  * space). It is a sibling of `turn-sign`, absolutely positioned over that
- * box's lower part, so the turn sign's live region still announces only the
- * turn text (this list is not a live region: a screen reader is not flooded
- * on every move). The newest line is full-colour and may wrap to three
- * lines; older ones are single muted lines with the full text in `title`.
- * A misplay keeps the destructive colour so it never reads as a discard.
- * Every line comes from `recentActionLog`, which reads only the public
- * history (a draw is never logged), so it shows nothing the viewer's own
- * view does not already contain.
+ * box's lower part below a hairline divider, so the turn sign's live region
+ * still announces only the turn text (this list is not a live region: a
+ * screen reader is not flooded on every move). Panel round 2: every line is
+ * a 12px caption clamped to two lines (the full text stays in `title`), so
+ * an older clue line keeps its value instead of being cut to one line; the
+ * newest line is full colour and semibold, older ones muted. Three
+ * two-line entries fit the box under the divider. A misplay keeps the
+ * destructive colour so it never reads as a discard. Every line comes from
+ * `recentActionLog`, which reads only the public history (a draw is never
+ * logged), so it shows nothing the viewer's own view does not already
+ * contain.
  */
 function ActionLog({ lines }: { lines: ActionLogLine[] }) {
   return (
     <ol
       data-testid="action-log"
       aria-label="Recent moves"
-      className="absolute inset-x-0 bottom-0 flex flex-col gap-[2px] overflow-hidden px-[2px] text-left text-[length:var(--text-label)]"
-      style={{ top: TURN_TEXT_RESERVE_PX, lineHeight: "var(--text-label--line-height)" }}
+      className="absolute inset-x-0 bottom-0 flex flex-col gap-[2px] overflow-hidden px-[2px] pt-[4px] text-left"
+      style={{
+        top: TURN_TEXT_RESERVE_PX,
+        borderTop: "1px solid var(--color-border)",
+        fontSize: LOG_FONT_PX,
+        lineHeight: `${LOG_LINE_PX}px`,
+      }}
     >
       {lines.map((line, index) => {
         const newest = index === 0;
@@ -129,7 +168,7 @@ function ActionLog({ lines }: { lines: ActionLogLine[] }) {
             data-testid={newest ? "action-log-latest" : "action-log-entry"}
             data-tone={line.tone}
             title={line.text}
-            className={newest ? "anim-log-enter line-clamp-3 font-semibold" : "truncate"}
+            className={newest ? "anim-log-enter line-clamp-2 font-semibold" : "line-clamp-2"}
             style={{ color: toneColor(line.tone, newest) }}
           >
             {line.text}
@@ -174,6 +213,10 @@ function resolveDiscardOrder(
   }
   return ordered;
 }
+
+/** The compact pile's misplay notch size (see `MisplayNotch`); the full
+ * overlay's larger tiles use a larger one. */
+const MISPLAY_NOTCH_PX = 8;
 
 /** Shared caption treatment for the Play/Discard area labels — reuses the
  * existing disabled-reason-caption typographic role (Label, muted, inset at
@@ -317,7 +360,15 @@ export function Table({
   }, [game.history, reconnecting]);
 
   const fusesRemaining = fusesRemainingForView(game);
-  const logLines = labelFor ? recentActionLog(game.history, { labelFor, youSeatId: game.yourSeatId }) : [];
+  const logLines = labelFor
+    ? recentActionLog(game.history, {
+        labelFor,
+        youSeatId: game.yourSeatId,
+        yourHandIds: game.yourHand.map((card) => card.id),
+      })
+    : [];
+  const turnFont = turnSignFontPx(turnSignText);
+  const turnParts = splitTurnText(turnSignText);
   const serverOrderedDiscard = resolveDiscardOrder(game.discardOrder, game.discard);
   // DISC-01/D-27: while a discard-pile drag is pending confirmation, the
   // dragging player's own view shows the pending order immediately;
@@ -325,11 +376,20 @@ export function Table({
   // the pending ids no longer match the current pile (stale, per D-27).
   const orderedDiscard = applyPendingOrder(serverOrderedDiscard, discardPendingOrder);
   // Veteran #3: a pile deeper than the compact box can show used to clip
-  // silently; now the last visible cell becomes a "+N" badge that opens the
-  // full DiscardOverlay. The shared discardOrder itself is untouched.
+  // silently; now one cell becomes a "+N" badge that opens the full
+  // DiscardOverlay. Panel round 2: the badge comes FIRST and stands for the
+  // oldest tiles, and the strip shows the newest ones, so a new discard or
+  // misplay is never hidden behind it. The shared discardOrder itself is
+  // untouched.
   const overflow = discardOverflow(orderedDiscard.length, DISCARD_VISIBLE_CAPACITY);
-  const visibleDiscard = orderedDiscard.slice(0, overflow.visible);
-  const hiddenMisplay = orderedDiscard.slice(overflow.visible).some((card) => misplayedIds.has(card.id));
+  const visibleDiscard = orderedDiscard.slice(overflow.start);
+  const hiddenDiscard = orderedDiscard.slice(0, overflow.start);
+  const hiddenMisplay = hiddenDiscard.some((card) => misplayedIds.has(card.id));
+  // Veteran #4: every misplayed tile keeps a small red corner notch for the
+  // whole game (derived from public history, so a refresh shows it too),
+  // on top of the short live flash above.
+  const everMisplayed = misplayedCardIds(game.history);
+  const hiddenEverMisplayed = hiddenDiscard.some((card) => everMisplayed.has(card.id));
   const maxScore = maxScoreFor(variantConfig(game.variant));
 
   const playHighlight = dropZoneHighlightStyle(dropStatus?.play, dropStatus?.hovered === "play");
@@ -423,7 +483,7 @@ export function Table({
               counter, "{n} x [card back]", per the owner's literal
               description (unchanged by gap 4's swap). */}
           <div className="flex flex-col" style={{ width: TOKEN_AREA_WIDTH_PX, gap: MIDDLE_GAP_PX }}>
-            <TokenColumn clueTokens={game.clueTokens} fusesRemaining={fusesRemaining} />
+            <TokenColumn clueTokens={game.clueTokens} fusesRemaining={fusesRemaining} reconnecting={reconnecting} />
 
             <div
               className="flex items-center justify-center gap-[length:var(--space-xs)]"
@@ -474,11 +534,26 @@ export function Table({
                 width: TURN_SIGN_WIDTH_PX,
                 height: TURN_SIGN_HEIGHT_PX,
                 color: isYourTurn ? "var(--color-turn)" : "var(--color-text-muted)",
-                fontSize: "var(--text-label)",
-                lineHeight: "var(--text-label--line-height)",
+                fontSize: turnFont.fontSize,
+                lineHeight: `${turnFont.lineHeight}px`,
               }}
             >
-              {turnSignText}
+              {/* Panel round 2 (visual #2): clamped to two lines so a long
+                  name never runs into the log below; a teammate's name takes
+                  full colour while "'s turn" stays muted. The element's text
+                  is still exactly `turnSignText`. */}
+              {turnSignText !== "" && (
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                  {isYourTurn || turnParts.suffix === "" ? (
+                    turnSignText
+                  ) : (
+                    <>
+                      <span style={{ color: "var(--color-text)" }}>{turnParts.name}</span>
+                      {turnParts.suffix}
+                    </>
+                  )}
+                </span>
+              )}
             </div>
             {logLines.length > 0 && <ActionLog lines={logLines} />}
           </div>
@@ -591,6 +666,33 @@ export function Table({
               </span>
             )}
             <div className="flex min-h-0 flex-1 flex-wrap items-start gap-[length:var(--space-xs)] overflow-hidden rounded-md">
+              {overflow.hidden > 0 && (
+                <button
+                  type="button"
+                  data-testid="discard-overflow"
+                  aria-label={`Show ${overflow.hidden} earlier discarded tiles${hiddenEverMisplayed ? ", including a misplay" : ""}`}
+                  onClick={openExpandedView}
+                  className={
+                    "relative inline-flex cursor-pointer flex-col items-center justify-center rounded-sm border font-semibold transition-colors hover:bg-[var(--color-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]" +
+                    (hiddenMisplay ? " anim-misplay-mark" : "")
+                  }
+                  style={{
+                    width: DISCARD_TILE_WIDTH_PX,
+                    height: DISCARD_TILE_HEIGHT_PX,
+                    color: "var(--color-text)",
+                    backgroundColor: "var(--color-surface)",
+                    borderColor: "var(--color-border)",
+                  }}
+                >
+                  <span className="text-[length:var(--text-label)]" style={{ lineHeight: 1.1 }}>
+                    {`+${overflow.hidden}`}
+                  </span>
+                  <span aria-hidden="true" style={{ fontSize: 10, lineHeight: 1.1, color: "var(--color-text-muted)" }}>
+                    older
+                  </span>
+                  {hiddenEverMisplayed && <MisplayNotch size={MISPLAY_NOTCH_PX} />}
+                </button>
+              )}
               {orderedDiscard.length > 0 ? (
                 visibleDiscard.map((card) => {
                   const dragging = discardDragState?.cardId === card.id;
@@ -630,6 +732,7 @@ export function Table({
                       <span className="sr-only">{`${SUIT_VISUALS[card.suit].label} ${card.rank}`}</span>
                       {/* testid must NOT start with "discard-tile-": e2e
                           prefix-matches that to enumerate the pile. */}
+                      {everMisplayed.has(card.id) && <MisplayNotch cardId={card.id} size={MISPLAY_NOTCH_PX} />}
                       {misplayed && (
                         <span
                           aria-hidden="true"
@@ -649,28 +752,6 @@ export function Table({
                 // precedent).
                 <p className="sr-only">No tiles discarded yet</p>
               )}
-              {overflow.hidden > 0 && (
-                <button
-                  type="button"
-                  data-testid="discard-overflow"
-                  aria-label={`Show ${overflow.hidden} more discarded tiles`}
-                  onClick={openExpandedView}
-                  className={
-                    "relative inline-flex cursor-pointer items-center justify-center rounded-sm border text-[length:var(--text-label)] font-semibold transition-colors hover:bg-[var(--color-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]" +
-                    (hiddenMisplay ? " anim-misplay-mark" : "")
-                  }
-                  style={{
-                    width: DISCARD_TILE_WIDTH_PX,
-                    height: DISCARD_TILE_HEIGHT_PX,
-                    color: "var(--color-text)",
-                    backgroundColor: "var(--color-surface)",
-                    borderColor: "var(--color-border)",
-                    lineHeight: "var(--text-label--line-height)",
-                  }}
-                >
-                  {`+${overflow.hidden}`}
-                </button>
-              )}
             </div>
           </div>
         </div>
@@ -681,6 +762,7 @@ export function Table({
           discard={game.discard}
           discardOrder={game.discardOrder}
           variant={game.variant}
+          misplayedIds={everMisplayed}
           onClose={closeExpandedView}
           discardDragState={discardDragState}
           discardPendingOrder={discardPendingOrder}

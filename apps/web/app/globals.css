@@ -1433,3 +1433,29 @@ body.expedition-gloves :is(input:not([type="checkbox"]):not([type="radio"]), tex
     animation: none;
   }
 }
+
+/* ======================================================================
+ * Hanabi panel round 2 (fixer B, visual/clarity). NEW RULES ONLY.
+ * End screen: on a live end EndOverlay waits END_REVEAL_DELAY_MS and then
+ * fades in with this class; under reduced motion it is shown at once.
+ * ====================================================================== */
+@keyframes end-overlay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.end-overlay-reveal {
+  animation: end-overlay-fade-in 360ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .end-overlay-reveal {
+    animation: none;
+  }
+}
+/* END Hanabi panel round 2 (fixer B)
+ * ====================================================================== */

@@ -36,7 +36,14 @@ export interface DiscardOverlayProps {
    * single shared draggable order landed, so the expanded view gets its own
    * copy of the control. Omitted entirely, the overlay renders as before. */
   onGroupDiscardBySuit?: () => void;
+  /** Panel round 2 (veteran #4): ids of every misplayed card (from public
+   * history, `misplayedCardIds`), drawn with a permanent corner notch so a
+   * misplay never reads as a plain discard here either. */
+  misplayedIds?: ReadonlySet<string>;
 }
+
+/** Notch size on this overlay's 48x64 tiles. */
+const OVERLAY_MISPLAY_NOTCH_PX = 11;
 
 /** DISC-01/T-06.2-15: mirrors `Table.tsx`'s `resolveDiscardOrder` exactly —
  * an id in `discardOrder` with no matching `discard` entry is skipped
@@ -65,6 +72,34 @@ function resolveDiscardOrder(
 }
 
 /**
+ * Panel round 2 (veteran #4): a permanent mark on a misplayed card's discard
+ * tile, so after the 2.5s flash and once the log line has scrolled away a
+ * misplay still reads differently from a discard. A small red wedge in the
+ * tile's top-right corner: it hugs the corner, so it stays clear of every
+ * rank burst (the top-right bursts of ranks 4 and 5 sit further in), and
+ * its shape, not only its colour, carries the signal. Screen readers get
+ * "misplayed" beside the card's name. Shared by the compact pile (Table.tsx) and this overlay.
+ */
+export function MisplayNotch({ cardId, size }: { cardId?: string; size: number }) {
+  return (
+    <span
+      data-testid={cardId !== undefined ? `misplay-notch-${cardId}` : "misplay-notch"}
+      // An image role with its own name, not an `.sr-only` child: e2e reads
+      // a tile's single `.sr-only` span as its "{Suit} {rank}" name.
+      role="img"
+      aria-label="misplayed"
+      className="pointer-events-none absolute right-0 top-0 rounded-tr-md"
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: "var(--color-destructive)",
+        clipPath: "polygon(0 0, 100% 0, 100% 100%)",
+      }}
+    />
+  );
+}
+
+/**
  * D-12/D-13: full-art expanded discard overlay. `EndOverlay`-shaped fixed
  * scrim + dialog panel over the still-visible table (layout underneath is
  * never shifted). Closes on the close button, a click on the scrim (not the
@@ -89,6 +124,7 @@ export function DiscardOverlay({
   registerDiscardTile,
   onDiscardTilePointerDown,
   onGroupDiscardBySuit,
+  misplayedIds,
 }: DiscardOverlayProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -206,6 +242,9 @@ export function DiscardOverlay({
                     showBurstCount={showBurstCount}
                   />
                   <span className="sr-only">{`${SUIT_VISUALS[card.suit].label} ${card.rank}`}</span>
+                  {misplayedIds?.has(card.id) === true && (
+                    <MisplayNotch cardId={card.id} size={OVERLAY_MISPLAY_NOTCH_PX} />
+                  )}
                 </span>
               );
             })}

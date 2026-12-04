@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   boxInside,
   flyToEventsForTransition,
+  fitGhostInto,
   flyToFallbackSelector,
+  flyToOverflowSelector,
   flyToTargetSelector,
   ghostGeometry,
 } from "./hanabi-flyto-logic";
@@ -151,5 +153,60 @@ describe("boxInside (panel r1)", () => {
   it("is false for a tile clipped out of the strip, or a zero-size rect", () => {
     expect(boxInside({ left: 10, top: 120, width: 40, height: 50 }, pile)).toBe(false);
     expect(boxInside({ left: 10, top: 10, width: 0, height: 0 }, pile)).toBe(false);
+  });
+});
+
+describe("fly-to fallback landing (panel round 2)", () => {
+  const stackEvent = { cardId: "c1", seatId: "seat-a", suit: "red", rank: 3, destination: "stack" } as const;
+  const discardEvent = { cardId: "c7", seatId: "seat-a", suit: "blue", rank: 2, destination: "discard" } as const;
+
+  it("a discard whose tile is behind the overflow badge aims at that badge; stacks have no badge", () => {
+    expect(flyToOverflowSelector(discardEvent)).toBe('[data-testid="discard-overflow"]');
+    expect(flyToOverflowSelector(stackEvent)).toBeNull();
+  });
+
+  it("never scales a ghost up to a whole container: a small card into a big pile stays its own size, centred", () => {
+    const from = { left: 0, top: 0, width: 64, height: 78 };
+    const pile = { left: 100, top: 200, width: 300, height: 100 };
+    const box = fitGhostInto(from, pile);
+    expect(box.width).toBe(64);
+    expect(box.height).toBe(78);
+    expect(box.left).toBe(100 + (300 - 64) / 2);
+    expect(box.top).toBe(200 + (100 - 78) / 2);
+    const g = ghostGeometry(from, box);
+    expect(g.scaleX).toBe(1);
+    expect(g.scaleY).toBe(1);
+  });
+
+  it("shrinks uniformly (aspect kept) to fit a smaller target such as the 33x45 badge", () => {
+    const from = { left: 0, top: 0, width: 88, height: 100 };
+    const badge = { left: 10, top: 20, width: 33, height: 45 };
+    const box = fitGhostInto(from, badge);
+    const g = ghostGeometry(from, box);
+    expect(g.scaleX).toBeCloseTo(g.scaleY, 10);
+    expect(g.scaleX).toBeLessThanOrEqual(1);
+    expect(boxInside(box, badge)).toBe(true);
+    expect(box.width).toBeCloseTo(33, 10);
+  });
+
+  it("scale is never above 1 and the box is always inside the container, across shapes", () => {
+    const sources = [[20, 28], [64, 78], [132, 150], [1, 1]] as const;
+    const containers = [[33, 45], [300, 60], [40, 400], [1000, 1000]] as const;
+    for (const [fw, fh] of sources) {
+      for (const [cw, ch] of containers) {
+        const container = { left: 50, top: 60, width: cw, height: ch };
+        const box = fitGhostInto({ left: 5, top: 5, width: fw, height: fh }, container);
+        expect(box.width).toBeLessThanOrEqual(fw + 1e-9);
+        expect(box.height).toBeLessThanOrEqual(fh + 1e-9);
+        expect(boxInside(box, container)).toBe(true);
+        expect(box.width / box.height).toBeCloseTo(fw / fh, 6);
+      }
+    }
+  });
+
+  it("a degenerate container leaves the ghost at its source size", () => {
+    const box = fitGhostInto({ left: 0, top: 0, width: 40, height: 50 }, { left: 10, top: 10, width: 0, height: 0 });
+    expect(box.width).toBe(40);
+    expect(box.height).toBe(50);
   });
 });

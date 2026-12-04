@@ -5,8 +5,11 @@ import {
   describeHistoryEntry,
   discardOverflow,
   lostFuseSlots,
+  misplayedCardIds,
   newlyMisplayedCardIds,
   recentActionLog,
+  slotListLabel,
+  touchedSlotsInHand,
   type ActionLogContext,
 } from "./hanabi-action-log";
 import type { HistoryEntry } from "./hanabi-visual-logic";
@@ -82,7 +85,7 @@ describe("hanabi-action-log: describeHistoryEntry", () => {
 
   it("a clue names giver, target, value and how many cards it touched", () => {
     expect(describeHistoryEntry(clue({ seatId: "seat-a", targetSeatId: "seat-b" }), 0, CTX)?.text).toBe(
-      "Ana told Ben: Green (2 cards)",
+      "Ana told Ben: Green, 2 cards",
     );
     expect(
       describeHistoryEntry(
@@ -90,20 +93,43 @@ describe("hanabi-action-log: describeHistoryEntry", () => {
         0,
         CTX,
       )?.text,
-    ).toBe("Ben told Ana: 3s (1 card)");
+    ).toBe("Ben told Ana: 3s, 1 card");
   });
 
   it("the viewer is 'You' as the actor and 'you' as the target", () => {
-    expect(describeHistoryEntry(clue(), 0, CTX)?.text).toBe("You told Ana: Green (2 cards)");
+    expect(describeHistoryEntry(clue(), 0, CTX)?.text).toBe("You told Ana: Green, 2 cards");
     expect(describeHistoryEntry(clue({ seatId: "seat-a", targetSeatId: "seat-c" }), 0, CTX)?.text).toBe(
-      "Ana told you: Green (2 cards)",
+      "Ana told you: Green, 2 cards",
     );
     expect(describeHistoryEntry(play({ seatId: "seat-c" }), 0, CTX)?.text).toBe("You played Red 3");
   });
 
   it("a spectator (no seat) sees every actor by name", () => {
     const spectator: ActionLogContext = { ...CTX, youSeatId: null };
-    expect(describeHistoryEntry(clue(), 0, spectator)?.text).toBe("Cy told Ana: Green (2 cards)");
+    expect(describeHistoryEntry(clue(), 0, spectator)?.text).toBe("Cy told Ana: Green, 2 cards");
+  });
+
+  it("a clue to the viewer names the touched slots from the viewer's own hand order", () => {
+    const withHand: ActionLogContext = { ...CTX, yourHandIds: ["h1", "h2", "h3", "h4"] };
+    const toYou = clue({ seatId: "seat-b", targetSeatId: "seat-c", touchedCardIds: ["h4", "h2"] });
+    expect(describeHistoryEntry(toYou, 0, withHand)?.text).toBe("Ben told you: Green, slots 2 and 4");
+    const one = clue({ seatId: "seat-b", targetSeatId: "seat-c", clue: { type: "rank", value: 1 }, touchedCardIds: ["h3"] });
+    expect(describeHistoryEntry(one, 0, withHand)?.text).toBe("Ben told you: 1s, slot 3");
+    // A touched card that has since left the hand: no stale slot, the count instead.
+    const gone = clue({ seatId: "seat-b", targetSeatId: "seat-c", touchedCardIds: ["h2", "played"] });
+    expect(describeHistoryEntry(gone, 0, withHand)?.text).toBe("Ben told you: Green, 2 cards");
+    // A clue to someone else never names slots.
+    expect(describeHistoryEntry(clue({ touchedCardIds: ["h1"] }), 0, withHand)?.text).toBe("You told Ana: Green, 1 card");
+  });
+
+  it("slotListLabel and touchedSlotsInHand", () => {
+    expect(slotListLabel([3])).toBe("slot 3");
+    expect(slotListLabel([2, 4])).toBe("slots 2 and 4");
+    expect(slotListLabel([1, 2, 5])).toBe("slots 1, 2 and 5");
+    expect(touchedSlotsInHand(["b", "a"], ["a", "b", "c"])).toEqual([1, 2]);
+    expect(touchedSlotsInHand(["z"], ["a"])).toBeNull();
+    expect(touchedSlotsInHand(["a"], undefined)).toBeNull();
+    expect(touchedSlotsInHand([], ["a"])).toBeNull();
   });
 
   it("a draw is never logged — it is the one entry that is not public", () => {
@@ -165,12 +191,30 @@ describe("hanabi-action-log: lostFuseSlots", () => {
 
 describe("hanabi-action-log: discardOverflow", () => {
   it("shows every tile when the pile fits", () => {
-    expect(discardOverflow(0, 24)).toEqual({ visible: 0, hidden: 0 });
-    expect(discardOverflow(24, 24)).toEqual({ visible: 24, hidden: 0 });
+    expect(discardOverflow(0, 24)).toEqual({ start: 0, visible: 0, hidden: 0 });
+    expect(discardOverflow(24, 24)).toEqual({ start: 0, visible: 24, hidden: 0 });
   });
 
-  it("gives up the last cell to a +N badge when the pile overflows", () => {
-    expect(discardOverflow(25, 24)).toEqual({ visible: 23, hidden: 2 });
-    expect(discardOverflow(30, 24)).toEqual({ visible: 23, hidden: 7 });
+  it("gives up one cell to a '+N earlier' badge and shows the NEWEST tiles when the pile overflows", () => {
+    expect(discardOverflow(25, 24)).toEqual({ start: 2, visible: 23, hidden: 2 });
+    expect(discardOverflow(30, 24)).toEqual({ start: 7, visible: 23, hidden: 7 });
+    // The newest tile (the last in the shared order) is always visible.
+    const { start, visible } = discardOverflow(30, 24);
+    expect(start + visible).toBe(30);
+  });
+});
+
+describe("hanabi-action-log: misplayedCardIds", () => {
+  it("collects every failed play's card id, and nothing else", () => {
+    const history = [
+      play({ cardId: "ok" }),
+      play({ cardId: "m1", success: false }),
+      discard({ cardId: "d" }),
+      clue(),
+      draw(),
+      play({ cardId: "m2", success: false }),
+    ];
+    expect([...misplayedCardIds(history)]).toEqual(["m1", "m2"]);
+    expect(misplayedCardIds([]).size).toBe(0);
   });
 });

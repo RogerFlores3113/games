@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { HanabiView } from "@games/rules";
 import { EndOverlay } from "../components/hanabi/EndOverlay";
+import { END_REVEAL_DELAY_MS, endRevealDelayFor } from "./hanabi-end-reveal";
 
 const SOURCE_PATH = fileURLToPath(new URL("../components/hanabi/EndOverlay.tsx", import.meta.url));
 const source = readFileSync(SOURCE_PATH, "utf-8");
@@ -98,5 +99,70 @@ describe("end-overlay-render", () => {
     const markup = renderToStaticMarkup(createElement(EndOverlay, { game: endedView() }));
     expect(markup).toContain('aria-label="Red"');
     expect(markup).not.toContain('aria-label="red"');
+  });
+});
+
+describe("end-overlay-render: live-end reveal (panel round 2)", () => {
+  const GLOBALS_CSS = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf-8");
+  const BOARD_SOURCE = readFileSync(
+    fileURLToPath(new URL("../components/hanabi/HanabiBoard.tsx", import.meta.url)),
+    "utf-8",
+  );
+
+  it("with no delay (mount/refresh of an ended game) it is shown at once, no fade", () => {
+    const markup = renderToStaticMarkup(createElement(EndOverlay, { game: endedView() }));
+    const open = /<div[^>]*data-testid="end-overlay"[^>]*>/.exec(markup)![0];
+    expect(open).toContain('data-revealed="true"');
+    expect(open).not.toContain("opacity:0");
+    expect(open).not.toContain("end-overlay-reveal");
+    expect(open).not.toContain("aria-hidden");
+  });
+
+  it("with a delay it mounts at once (testids present) but transparent and click-through", () => {
+    const markup = renderToStaticMarkup(
+      createElement(EndOverlay, { game: endedView(), revealDelayMs: END_REVEAL_DELAY_MS }),
+    );
+    const open = /<div[^>]*data-testid="end-overlay"[^>]*>/.exec(markup)![0];
+    expect(open).toContain('data-revealed="false"');
+    expect(open).toContain("opacity:0");
+    expect(open).toContain("pointer-events:none");
+    expect(open).toContain('aria-hidden="true"');
+    expect(markup).toContain('data-testid="final-score"');
+  });
+
+  it("reveals after the delay with a fade, instantly under reduced motion, and focuses only once shown", () => {
+    expect(source).toContain("prefersReducedMotion()");
+    expect(source).toContain("setTimeout(() => setRevealed(true), revealDelayMs)");
+    expect(source).toContain("clearTimeout(timer)");
+    expect(source).toContain("if (revealed) headingRef.current?.focus();");
+    expect(source).toContain('" end-overlay-reveal"');
+    expect(GLOBALS_CSS).toMatch(/\.end-overlay-reveal \{\s*animation: end-overlay-fade-in/);
+    expect(GLOBALS_CSS).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.end-overlay-reveal \{\s*animation: none;/,
+    );
+  });
+
+  it("the board wiring stays one hook call and one prop", () => {
+    expect(BOARD_SOURCE).toContain("const endRevealDelay = useEndRevealDelay(ended, reconnecting);");
+    expect(BOARD_SOURCE).toContain("revealDelayMs={endRevealDelay}");
+  });
+});
+
+describe("endRevealDelayFor (panel round 2)", () => {
+  const live = { ended: false, reconnecting: false };
+  const over = { ended: true, reconnecting: false };
+
+  it("delays only a live transition from playing to ended", () => {
+    expect(endRevealDelayFor(live, over)).toBe(END_REVEAL_DELAY_MS);
+    expect(END_REVEAL_DELAY_MS).toBeGreaterThanOrEqual(800);
+    expect(END_REVEAL_DELAY_MS).toBeLessThanOrEqual(1000);
+  });
+
+  it("is instant on mount/refresh of an ended game, after a reconnect, and when already ended", () => {
+    expect(endRevealDelayFor(null, over)).toBe(0);
+    expect(endRevealDelayFor({ ended: false, reconnecting: true }, over)).toBe(0);
+    expect(endRevealDelayFor(live, { ended: true, reconnecting: true })).toBe(0);
+    expect(endRevealDelayFor(over, over)).toBe(0);
+    expect(endRevealDelayFor(live, live)).toBe(0);
   });
 });

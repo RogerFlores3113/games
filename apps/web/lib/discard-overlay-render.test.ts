@@ -149,4 +149,28 @@ describe("discard-overlay-render", () => {
     );
     expect(markup).toMatch(/data-testid="discard-overlay-group-by-suit"[^>]*disabled=""/);
   });
+
+  it("panel round 2: misplayed tiles carry the permanent red corner notch here too, and only those", () => {
+    const tiles: HanabiView["discard"] = [
+      { id: "a", suit: "red", rank: 1 },
+      { id: "b", suit: "blue", rank: 2 },
+    ] as HanabiView["discard"];
+    const markup = renderToStaticMarkup(
+      createElement(DiscardOverlay, {
+        discard: tiles,
+        variant: "base",
+        onClose: () => {},
+        misplayedIds: new Set(["b"]),
+      }),
+    );
+    expect(markup).toContain('data-testid="misplay-notch-b"');
+    expect(markup).not.toContain('data-testid="misplay-notch-a"');
+    expect(markup).toMatch(/data-testid="misplay-notch-b"[^>]*role="img"[^>]*aria-label="misplayed"/);
+    expect(markup).toContain("var(--color-destructive)");
+    // Without the prop nothing is notched.
+    const plain = renderToStaticMarkup(
+      createElement(DiscardOverlay, { discard: tiles, variant: "base", onClose: () => {} }),
+    );
+    expect(plain).not.toContain("misplay-notch");
+  });
 });

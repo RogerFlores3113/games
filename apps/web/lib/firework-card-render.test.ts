@@ -8,13 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  CARD_BACK_ASSETS,
-  cardBackAssetForWidth,
-  FireworkCardBack,
-  FireworkCardFace,
-} from "../components/hanabi/FireworkCard";
-import { DECK_COUNTER_CARD_HEIGHT_PX, DECK_COUNTER_CARD_WIDTH_PX } from "./layout-budget";
+import { CARD_FACE_HAIRLINE, FireworkCardBack, FireworkCardFace } from "../components/hanabi/FireworkCard";
 
 const SOURCE_PATH = fileURLToPath(new URL("../components/hanabi/FireworkCard.tsx", import.meta.url));
 const source = readFileSync(SOURCE_PATH, "utf-8");
@@ -161,44 +155,31 @@ describe("firework-card-render", () => {
     expect(new Set(ids).size).toBe(5);
   });
 
-  describe("pixel-art card back assets", () => {
-    const PUBLIC_DIR = fileURLToPath(new URL("../public", import.meta.url));
-    function pngSize(src: string): { width: number; height: number; bytes: number } {
-      const buffer = readFileSync(PUBLIC_DIR + src);
-      // PNG signature, then the IHDR chunk's big-endian width/height.
-      expect(buffer.subarray(1, 4).toString("ascii")).toBe("PNG");
-      return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20), bytes: buffer.length };
+  // Panel round 2 (visual #5): the pixel-art PNG overlay was removed. It
+  // duplicated the SVG frame, rendered unevenly at the board's non-integer
+  // zoom and was clipped by the rounded corners. The back is the vector
+  // CARD_BACK_ART alone, with its raised-contrast frame.
+  it("FireworkCardBack is the vector frame alone: no bitmap overlay, no pixelated rendering, no identity", () => {
+    for (const size of [
+      { width: 88, height: 100 },
+      { width: 64, height: 78 },
+      { width: 20, height: 28 },
+    ]) {
+      const markup = renderToStaticMarkup(createElement(FireworkCardBack, size));
+      expect(countOccurrences(markup, "<svg")).toBe(1);
+      expect(markup).not.toContain("url(");
+      expect(markup).not.toContain(".png");
+      expect(markup).not.toContain("pixelated");
+      expect(markup).not.toContain("data-glyph");
+      expect(markup).toContain('opacity="0.7"');
     }
+  });
 
-    // Every size the board renders a back at maps to an asset authored at
-    // exactly half that size, so `image-rendering: pixelated` is a clean 2x.
-    const RENDER_SIZES = [
-      { width: 88, height: 100 }, // own hand (OwnHandCard CARD_WIDTH/CARD_HEIGHT)
-      { width: 64, height: 78 }, // teammate / spectator hidden backs (TeammateCard)
-      { width: DECK_COUNTER_CARD_WIDTH_PX, height: DECK_COUNTER_CARD_HEIGHT_PX }, // deck counter
-    ];
-
-    for (const size of RENDER_SIZES) {
-      it(`a ${size.width}x${size.height} back uses a PNG authored at exactly half size`, () => {
-        const png = pngSize(cardBackAssetForWidth(size.width));
-        expect(png.width * 2).toBe(size.width);
-        expect(png.height * 2).toBe(size.height);
-      });
-    }
-
-    it("every card-back asset exists and is a small PNG", () => {
-      for (const asset of CARD_BACK_ASSETS) {
-        expect(pngSize(asset.src).bytes).toBeLessThanOrEqual(4096);
-      }
-    });
-
-    it("FireworkCardBack paints the pixel asset over the SVG fallback, pixelated, with no identity signal", () => {
-      const markup = renderToStaticMarkup(createElement(FireworkCardBack, { width: 88, height: 100 }));
-      expect(markup).toContain('url(&quot;/hanabi/card-back-44x50.png&quot;)');
-      expect(markup).toContain("image-rendering:pixelated");
-      expect(markup.indexOf("<svg")).toBeLessThan(markup.indexOf("data-card-back-art"));
-      const small = renderToStaticMarkup(createElement(FireworkCardBack, { width: 20, height: 28 }));
-      expect(small).toContain("/hanabi/card-back-10x14.png");
-    });
+  it("panel round 2: a face carries a light 1px hairline outside its unchanged black outline", () => {
+    const markup = renderToStaticMarkup(createElement(FireworkCardFace, { suit: "red", rank: 3, width: 64, height: 78 }));
+    const outer = /^<span[^>]*style="([^"]*)"/.exec(markup)![1]!;
+    expect(outer).toContain("box-shadow:0 0 0 1px color-mix(in srgb, var(--color-text) 24%, transparent)");
+    expect(CARD_FACE_HAIRLINE).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(markup).toContain("border:2px solid var(--color-token-disc)");
   });
 });

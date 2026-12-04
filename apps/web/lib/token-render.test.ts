@@ -203,6 +203,18 @@ describe("token-render: TokenColumn", () => {
     expect(tokenColumnSource).toContain("lostFuseSlots(");
   });
 
+  it("panel round 2: a fuse lost during an outage never flares on the resync (baseline dropped while reconnecting)", () => {
+    // Effect-driven, so pinned in source: while `reconnecting` the baseline is
+    // nulled and the effect re-runs when the flag clears, re-taking the
+    // baseline from the resynced count instead of diffing against it.
+    expect(tokenColumnSource).toMatch(/if \(reconnecting\) \{\s*prevFusesRef\.current = null;\s*return;\s*\}/);
+    expect(tokenColumnSource).toContain("}, [fuseSlotsFilled, reconnecting]);");
+    const markup = renderToStaticMarkup(
+      createElement(TokenColumn, { clueTokens: 8, fusesRemaining: 1, reconnecting: true }),
+    );
+    expect(markup).not.toContain("anim-fuse-lost");
+  });
+
   it("renders clue tokens and fuse tokens as two runs within one right-hand token area", () => {
     const markup = renderToStaticMarkup(createElement(TokenColumn, { clueTokens: 2, fusesRemaining: 1 }));
     const clueIndex = markup.indexOf('data-testid="clue-tokens"');

@@ -128,6 +128,12 @@ describe("table-render: board skeleton (Task 1)", () => {
  * e.g. an un-highlighted drop zone) — `null` is itself a valid, comparable
  * "no inline style" state for the identical-at-every-content-level checks
  * below. */
+/** The turn sign's text content, tags stripped and entities decoded. */
+function turnSignTextOf(markup: string): string {
+  const match = markup.match(/data-testid="turn-sign"[^>]*>([\s\S]*?)<\/div>/);
+  return (match?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+}
+
 function styleFor(markup: string, testid: string): string | null {
   const match = markup.match(new RegExp(`data-testid="${testid}"[^>]*?style="([^"]*)"`));
   return match?.[1] ?? null;
@@ -377,7 +383,18 @@ describe("UAT gap 37/38: the turn sign below the discard/token area", () => {
     const markup = renderWithTurnSign("Bianca's turn", false);
     expect(markup).toContain('data-testid="turn-sign"');
     expect(markup).toMatch(/data-testid="turn-sign"[^>]*aria-live="polite"/);
-    expect(markup).toContain(">Bianca&#x27;s turn<");
+    expect(turnSignTextOf(markup)).toBe("Bianca's turn");
+  });
+
+  it("panel round 2: the turn text is the headline (18px, two-line clamp) and a teammate's name takes full colour", () => {
+    const markup = renderWithTurnSign("Bianca's turn", false);
+    const style = styleFor(markup, "turn-sign");
+    expect(style).toContain("font-size:18px");
+    expect(markup).toMatch(/data-testid="turn-sign"[^>]*><span class="line-clamp-2[^"]*">/);
+    expect(markup).toMatch(/<span style="color:var\(--color-text\)">Bianca<\/span>&#x27;s turn/);
+    // A long name steps down so the longest allowed name still fits two lines.
+    const long = renderWithTurnSign(`${"W".repeat(24)}'s turn`, false);
+    expect(styleFor(long, "turn-sign")).toContain("font-size:15px");
   });
 
   it("renders an empty (but still present) live region once the game has ended", () => {
@@ -459,7 +476,7 @@ describe("panel round 1: last-move readout, score and discard overflow", () => {
     expect(markup).toContain('data-testid="action-log"');
     const latest = markup.indexOf("Bianca misplayed Blue 2: fuse lost");
     const middle = markup.indexOf("You discarded Red 1");
-    const oldest = markup.indexOf("Bianca told you: Red (2 cards)");
+    const oldest = markup.indexOf("Bianca told you: Red, 2 cards");
     expect(latest).toBeGreaterThan(-1);
     expect(middle).toBeGreaterThan(latest);
     expect(oldest).toBeGreaterThan(middle);
@@ -475,7 +492,7 @@ describe("panel round 1: last-move readout, score and discard overflow", () => {
 
   it("keeps the turn-sign live region's own text to the turn text alone (the log is a sibling, not a child)", () => {
     const markup = renderLog(WITH_HISTORY);
-    expect(markup).toMatch(/data-testid="turn-sign"[^>]*aria-live="polite"[^>]*>Your turn!<\/div>/);
+    expect(markup).toMatch(/data-testid="turn-sign"[^>]*aria-live="polite"[^>]*><span[^>]*>Your turn!<\/span><\/div>/);
     expect(markup).not.toMatch(/data-testid="action-log"[^>]*aria-live="polite"/);
   });
 
@@ -500,13 +517,56 @@ describe("panel round 1: last-move readout, score and discard overflow", () => {
     expect(render(BASE_GAME)).not.toContain('data-testid="discard-overflow"');
   });
 
-  it("past the compact pile's capacity, the last cell becomes a +N badge and the rest stay out of the strip", () => {
+  it("past the compact pile's capacity, a leading '+N older' badge stands for the OLDEST tiles and the strip shows the newest", () => {
     const total = DISCARD_VISIBLE_CAPACITY + 3;
     const discard = Array.from({ length: total }, (_, i) => ({ id: `x${i}`, suit: "red" as const, rank: 1 as const }));
     const markup = render({ ...BASE_GAME, discard, discardOrder: discard.map((c) => c.id) });
-    const tiles = markup.match(/data-testid="discard-tile-/g) ?? [];
+    const tiles = [...markup.matchAll(/data-testid="discard-tile-(x\d+)"/g)].map((m) => m[1]);
     expect(tiles.length).toBe(DISCARD_VISIBLE_CAPACITY - 1);
-    expect(markup).toMatch(/data-testid="discard-overflow"[^>]*>\+4<\/button>/);
+    // The newest discard (last in the shared order) is visible; the 4 oldest are behind the badge.
+    expect(tiles[tiles.length - 1]).toBe(`x${total - 1}`);
+    expect(tiles[0]).toBe("x4");
+    expect(markup).toMatch(/data-testid="discard-overflow"[^>]*aria-label="Show 4 earlier discarded tiles"/);
+    expect(markup).toMatch(/data-testid="discard-overflow"[^>]*>[\s\S]*?>\+4<\/span>/);
+    // The badge comes before the first tile.
+    expect(markup.indexOf('data-testid="discard-overflow"')).toBeLessThan(markup.indexOf('data-testid="discard-tile-'));
     expect(markup).toContain(`data-discard-count="${total}"`);
+  });
+
+  it("panel round 2: a clue to the viewer names the touched slots in the log", () => {
+    const game: HanabiView = {
+      ...WITH_HISTORY,
+      yourHand: [
+        { id: "h0", hidden: true, facts: { possibleSuits: [], possibleRanks: [], positiveClues: [], negativeClues: [] } },
+        { id: "h2", hidden: true, facts: { possibleSuits: [], possibleRanks: [], positiveClues: [], negativeClues: [] } },
+        { id: "h9", hidden: true, facts: { possibleSuits: [], possibleRanks: [], positiveClues: [], negativeClues: [] } },
+        { id: "h1", hidden: true, facts: { possibleSuits: [], possibleRanks: [], positiveClues: [], negativeClues: [] } },
+      ] as HanabiView["yourHand"],
+    };
+    expect(renderLog(game)).toContain("Bianca told you: Red, slots 2 and 4");
+  });
+
+  it("panel round 2: every line is a two-line 12px caption below a divider", () => {
+    const markup = renderLog(WITH_HISTORY);
+    const style = styleFor(markup, "action-log") ?? "";
+    expect(style).toContain("border-top:1px solid var(--color-border)");
+    expect(style).toContain("font-size:12px");
+    expect(markup).toMatch(/data-testid="action-log-entry"[^>]*class="line-clamp-2"/);
+    expect(markup).not.toMatch(/data-testid="action-log-entry"[^>]*class="truncate"/);
+  });
+
+  it("panel round 2: a misplayed tile keeps a permanent corner notch, derived from history (no live transition needed)", () => {
+    const discard = [
+      { id: "d1", suit: "red" as const, rank: 1 as const },
+      { id: "d2", suit: "blue" as const, rank: 2 as const },
+    ];
+    const markup = render({ ...WITH_HISTORY, discard, discardOrder: ["d1", "d2"] });
+    expect(markup).toContain('data-testid="misplay-notch-d2"');
+    expect(markup).not.toContain('data-testid="misplay-notch-d1"');
+    expect(markup).toMatch(/data-testid="misplay-notch-d2"[^>]*aria-label="misplayed"/);
+    // The tile's own name stays the one sr-only "{Suit} {rank}" span e2e parses.
+    const start = markup.indexOf('data-testid="discard-tile-d2"');
+    const tile = markup.slice(start, markup.indexOf("</div>", start));
+    expect((tile.match(/class="sr-only"/g) ?? []).length).toBe(1);
   });
 });
