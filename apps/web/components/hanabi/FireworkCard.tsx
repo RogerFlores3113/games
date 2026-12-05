@@ -129,18 +129,49 @@ export interface FireworkCardBackProps {
   height: number;
 }
 
+/** PixelLab night-sky sprite for the card back's interior (see
+ * FireworkCardBack). Credited in public/hanabi/CREDITS.md. */
+export const CARD_BACK_SKY_SRC = "/hanabi/back/night-sky-32.png";
+/** The 32x32 sky sprite's drawn size: a fixed 2x, the same on every back. */
+export const CARD_BACK_SKY_TILE_PX = 64;
+
+const CARD_BACK_SKY_STYLE = {
+  left: "18%",
+  top: "18%",
+  width: "64%",
+  height: "64%",
+  backgroundImage: `url(${CARD_BACK_SKY_SRC})`,
+  backgroundSize: `${CARD_BACK_SKY_TILE_PX}px ${CARD_BACK_SKY_TILE_PX}px`,
+  backgroundPosition: "center",
+  backgroundRepeat: "no-repeat",
+  imageRendering: "pixelated",
+} as const;
+
 /**
  * D-10: a single neutral card back — no suit/rank/facts props at all
  * (structural guarantee: this component cannot leak identity because it
  * receives none). Markup is deterministic/byte-identical across renders.
  *
- * Drawn by the CARD_BACK_ART SVG alone, whose frame lines are already
- * raised to `--color-text-muted` contrast (suit-visuals.ts). Panel round 2
- * removed a pixel-art PNG overlay that duplicated this frame: at the board's
+ * The frame is the CARD_BACK_ART SVG, whose frame lines are already raised
+ * to `--color-text-muted` contrast (suit-visuals.ts). Panel round 2 removed
+ * a pixel-art PNG overlay that duplicated this frame: at the board's
  * non-integer zoom its `pixelated` lines rendered unevenly and the rounded
  * clip cut its corners, while the vector frame stays crisp at every zoom.
  * Small backs (the 20x28 deck counter) use a 2px corner radius so the
  * square frame's corners are not clipped away.
+ *
+ * 2026-12-05 (owner: "So you didnt use pixellab for the art of the tiles"):
+ * the picture inside the frame is now a PixelLab night sky, a 32x32 sprite
+ * of deep navy with a few faint silver stars and no suit hue, painted only
+ * inside the inner mat line (18%..82% on each axis, the SVG mat ring's own
+ * inner edge). That keeps both problems above away: the frame lines stay
+ * vector and crisp, and the sky never reaches a rounded corner. The sprite
+ * is drawn at a fixed 2x (a 64px tile, `pixelated`) so every back shows
+ * stars at the same size, centred and cropped by the interior. It is a CSS
+ * background, so if the PNG fails to load the plain SVG back (the previous
+ * default) is what shows. The stars are faint and the centre is empty, so
+ * the hint rings, clue chips and slot index drawn over an own-hand back
+ * stay legible. One sprite for every back and still no props: identity-free.
  */
 export function FireworkCardBack({ width, height }: FireworkCardBackProps) {
   return (
@@ -165,6 +196,7 @@ export function FireworkCardBack({ width, height }: FireworkCardBackProps) {
           <path key={index} d={layer.d} fill={layer.fillVar} opacity={layer.opacity} fillRule={layer.fillRule} />
         ))}
       </svg>
+      <span aria-hidden="true" className="pointer-events-none absolute" style={CARD_BACK_SKY_STYLE} />
     </span>
   );
 }

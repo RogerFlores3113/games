@@ -7,8 +7,16 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { CARD_FACE_HAIRLINE, FireworkCardBack, FireworkCardFace } from "../components/hanabi/FireworkCard";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import {
+  CARD_BACK_SKY_SRC,
+  CARD_BACK_SKY_TILE_PX,
+  CARD_FACE_HAIRLINE,
+  FireworkCardBack,
+  type FireworkCardBackProps,
+  FireworkCardFace,
+} from "../components/hanabi/FireworkCard";
+import { CARD_BACK_ART } from "./suit-visuals";
 
 const SOURCE_PATH = fileURLToPath(new URL("../components/hanabi/FireworkCard.tsx", import.meta.url));
 const source = readFileSync(SOURCE_PATH, "utf-8");
@@ -155,11 +163,13 @@ describe("firework-card-render", () => {
     expect(new Set(ids).size).toBe(5);
   });
 
-  // Panel round 2 (visual #5): the pixel-art PNG overlay was removed. It
-  // duplicated the SVG frame, rendered unevenly at the board's non-integer
-  // zoom and was clipped by the rounded corners. The back is the vector
-  // CARD_BACK_ART alone, with its raised-contrast frame.
-  it("FireworkCardBack is the vector frame alone: no bitmap overlay, no pixelated rendering, no identity", () => {
+  // Panel round 2 (visual #5) removed a pixel-art PNG overlay that duplicated
+  // the SVG frame (uneven at the board's non-integer zoom, clipped by the
+  // rounded corners). 2026-12-05 (owner asked for PixelLab art): the frame
+  // stays the vector CARD_BACK_ART, and only the picture INSIDE the mat line
+  // is a PixelLab night-sky sprite, as a CSS background over the SVG's own
+  // fill, so a failed load leaves the plain vector back.
+  it("FireworkCardBack keeps the vector frame and paints the PixelLab sky only inside the mat line, at a fixed 2x", () => {
     for (const size of [
       { width: 88, height: 100 },
       { width: 64, height: 78 },
@@ -167,12 +177,35 @@ describe("firework-card-render", () => {
     ]) {
       const markup = renderToStaticMarkup(createElement(FireworkCardBack, size));
       expect(countOccurrences(markup, "<svg")).toBe(1);
-      expect(markup).not.toContain("url(");
-      expect(markup).not.toContain(".png");
-      expect(markup).not.toContain("pixelated");
-      expect(markup).not.toContain("data-glyph");
       expect(markup).toContain('opacity="0.7"');
+      expect(countOccurrences(markup, "url(")).toBe(1);
+      expect(markup).toContain(`background-image:url(${CARD_BACK_SKY_SRC})`);
+      expect(markup).toContain("left:18%;top:18%;width:64%;height:64%");
+      expect(markup).toContain(`background-size:${CARD_BACK_SKY_TILE_PX}px ${CARD_BACK_SKY_TILE_PX}px`);
+      expect(markup).toContain("image-rendering:pixelated");
+      expect(markup).not.toContain("data-glyph");
+      // The sky layer comes after the SVG, so it paints over the SVG's fill
+      // and never under it.
+      expect(markup.indexOf("</svg>")).toBeLessThan(markup.indexOf(CARD_BACK_SKY_SRC));
     }
+    // The sky's 18%..82% box is exactly the inner edge of CARD_BACK_ART's
+    // mat ring, so the sky never covers a frame line or reaches a corner.
+    expect(CARD_BACK_ART.layers[2]!.d).toContain("M18 18H82V82H18Z");
+  });
+
+  it("D-10: FireworkCardBack takes no identity input and renders the same sky for every card", () => {
+    expectTypeOf<keyof FireworkCardBackProps>().toEqualTypeOf<"width" | "height">();
+    const a = renderToStaticMarkup(createElement(FireworkCardBack, { width: 88, height: 100 }));
+    const b = renderToStaticMarkup(createElement(FireworkCardBack, { width: 88, height: 100 }));
+    expect(a).toBe(b);
+    expect(a).not.toContain("--color-suit-");
+    expect(a).not.toContain("aria-label");
+    expect(a).not.toContain("title=");
+    // Every size differs only in its own width/height and corner radius.
+    const small = renderToStaticMarkup(createElement(FireworkCardBack, { width: 64, height: 78 }));
+    const withoutSize = (m: string) =>
+      m.replace(/width:\d+px;height:\d+px/, "SIZE").replace(/width="\d+" height="\d+"/, "SIZE");
+    expect(withoutSize(small)).toBe(withoutSize(a));
   });
 
   it("panel round 2: a face carries a light 1px hairline outside its unchanged black outline", () => {
