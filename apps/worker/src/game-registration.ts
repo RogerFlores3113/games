@@ -26,8 +26,8 @@ import type {
   RunError,
   RunState,
 } from "@games/rules";
-import { HANABI_GAME_ID, HanabiViewSchema } from "@games/schema/games/hanabi";
-import type { HanabiViewWire, HanabiErrorCode } from "@games/schema/games/hanabi";
+import { HANABI_GAME_ID, HanabiViewSchema, HanabiStateSchema } from "@games/schema/games/hanabi";
+import type { HanabiViewWire, HanabiErrorCode, HanabiStateWire } from "@games/schema/games/hanabi";
 import { EXPEDITION_GAME_ID, ExpeditionViewSchema, ExpeditionConfigSchema, ExpeditionRunStateSchema } from "@games/schema/games/expedition";
 import type { ExpeditionViewWire, ExpeditionErrorCode, ExpeditionRunStateWire } from "@games/schema/games/expedition";
 import { VariantSchema, type GameErrorDetail, type GameId } from "@games/schema";
@@ -223,6 +223,19 @@ type _AssertRunStateKeys = [keyof RunState] extends [keyof ExpeditionRunStateWir
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const _assertRunStateKeys: _AssertRunStateKeys = true;
 
+// The same two checks for Hanabi's dev-mode state schema.
+type _AssertHanabiStateParses = [HanabiStateWire] extends [HanabiState] ? true : never;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const _assertHanabiStateParses: _AssertHanabiStateParses = true;
+
+type _AssertHanabiStateKeys = [keyof HanabiState] extends [keyof HanabiStateWire]
+  ? [keyof HanabiStateWire] extends [keyof HanabiState]
+    ? true
+    : never
+  : never;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const _assertHanabiStateKeys: _AssertHanabiStateKeys = true;
+
 // ---------------------------------------------------------------------------
 // The registry (D-08)
 // ---------------------------------------------------------------------------
@@ -283,6 +296,7 @@ export const GAME_REGISTRY = Object.freeze({
     configSchema: VariantSchema,
     defaultConfig: "base",
     limits: { min: 2, max: 5 }, // ROOM-06, D-10
+    devStateSchema: HanabiStateSchema,
     mapError,
   }),
   [EXPEDITION_GAME_ID]: defineGame<RunState, RunAction, ExpeditionConfig, ExpeditionEndResult, RunError>({
