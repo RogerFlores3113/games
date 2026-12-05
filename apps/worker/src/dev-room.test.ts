@@ -4,6 +4,7 @@ import { EXPEDITION_GAME_ID } from "@games/schema/games/expedition";
 import { applyDevCommand, devStateFrame, type DevInput } from "./dev-room";
 import { createEmptyRoom, joinRoom, startGame, toSeatView } from "./room-state";
 import { computeRoomTimers } from "./scheduler";
+import { GAME_REGISTRY } from "./game-registration";
 import { mintSeatToken } from "./seat-identity";
 
 const SEED = "11112222333344445555666677778888";
@@ -209,16 +210,90 @@ describe("dev-room: shortcuts and states", () => {
   });
 
   it("refuses every game command for a game without dev hooks", () => {
-    let room = lobbyWithHost("hanabi");
-    const joined = joinRoom(room, { displayName: "Ann", now: 2, mintSeatId: () => "ann", mintSeatToken });
-    if (!joined.ok) throw new Error("join");
-    const started = startGame(joined.state, "host", 3, SEED);
-    if (!started.ok) throw new Error(started.reason);
-    room = started.state;
-    expect(applyDevCommand(room, "host", { kind: "shortcut", id: "x", params: {} }, devInput()).reply).toEqual({
+    const room = startedHanabi();
+    const hanabi = GAME_REGISTRY.hanabi;
+    const games = { hanabi: { ...hanabi, adapter: { ...hanabi.adapter, dev: undefined } } };
+    expect(applyDevCommand(room, "host", { kind: "shortcut", id: "x", params: {} }, devInput(), games).reply).toEqual({
       ok: false,
       message: "Hanabi has no dev mode.",
     });
-    expect(devStateFrame(room)).toBeNull();
+    expect(devStateFrame(room, games)).toBeNull();
+  });
+});
+
+function startedHanabi(): RoomState {
+  const joined = joinRoom(lobbyWithHost("hanabi"), { displayName: "Ann", now: 2, mintSeatId: () => "ann", mintSeatToken });
+  if (!joined.ok) throw new Error("join");
+  const started = startGame(joined.state, "host", 3, SEED);
+  if (!started.ok) throw new Error(started.reason);
+  return started.state;
+}
+
+function hanabiWithBots(bots: number): RoomState {
+  const input = devInput();
+  let room = lobbyWithHost("hanabi");
+  for (let i = 0; i < bots; i++) room = applyDevCommand(room, "host", { kind: "add-bot" }, input).state;
+  const started = startGame(room, "host", 2000, SEED);
+  if (!started.ok) throw new Error(started.reason);
+  return started.state;
+}
+
+describe("dev-room: Hanabi", () => {
+  it("sends the whole state, the shortcuts and every hand to the dev socket only", () => {
+    const room = startedHanabi();
+    const frame = devStateFrame(room);
+    expect(DevStateMessageSchema.safeParse(frame).success).toBe(true);
+    expect(frame!.shortcuts.filter((s) => s.toolbar !== undefined).map((s) => s.id)).toEqual(["redeal", "play-turns", "final-round", "tokens", "win", "lose"]);
+    expect(frame!.inspect.find((s) => s.title.startsWith("Hands"))!.lines.map((line) => line.split(":")[0])).toEqual(["host", "ann"]);
+    // Every player view stays filtered: the host's own cards stay hidden.
+    const view = toSeatView(room, "host") as { game: { yourHand: { hidden: boolean }[] } };
+    expect(view.game.yourHand.every((card) => card.hidden)).toBe(true);
+  });
+
+  it("bots take their turns and stop at the human's", () => {
+    const room = hanabiWithBots(2);
+    const toBot = applyDevCommand(room, "host", { kind: "shortcut", id: "turn", params: { seat: "bot-1" } }, devInput());
+    const outcome = applyDevCommand(toBot.state, "host", { kind: "autoplay", scope: "bots", maxSteps: 50, stopAtMilestone: false }, devInput());
+    expect(outcome.reply).toEqual({ ok: true, message: "Autoplay: 2 steps, stopped because waiting on a seat autoplay does not control." });
+    expect((outcome.state.game as { turnIndex: number }).turnIndex).toBe(0);
+  });
+
+  it("everyone-scope autoplay plays the game to its end and ends the room", () => {
+    const outcome = applyDevCommand(hanabiWithBots(2), "host", { kind: "autoplay", scope: "everyone", maxSteps: 500, stopAtMilestone: false }, devInput());
+    expect(outcome.reply.message).toMatch(/^Autoplay: \d+ steps, stopped because the game is over\.$/);
+    expect(outcome.state.status).toBe("ended");
+  });
+
+  it("win ends the room; a redeal brings it back with a seeded deck", () => {
+    const won = applyDevCommand(startedHanabi(), "host", { kind: "shortcut", id: "win", params: {} }, devInput());
+    expect(won.reply).toEqual({ ok: true, message: "Win now (complete every stack): done." });
+    expect(won.state.status).toBe("ended");
+    const params = { seed: "7", variant: "rainbow" };
+    const a = applyDevCommand(won.state, "host", { kind: "shortcut", id: "redeal", params }, devInput());
+    const b = applyDevCommand(startedHanabi(), "host", { kind: "shortcut", id: "redeal", params }, devInput());
+    expect(a.state.status).toBe("in_progress");
+    expect(a.state.game).toEqual(b.state.game);
+  });
+
+  it("round-trips a snapshot through load-state into another room's seats", () => {
+    const source = applyDevCommand(startedHanabi(), "host", { kind: "shortcut", id: "play-turns", params: { turns: 5 } }, devInput());
+    const saved = JSON.parse(JSON.stringify(devStateFrame(source.state)!.game)) as unknown;
+    const joined = joinRoom(lobbyWithHost("hanabi"), { displayName: "Bea", now: 2, mintSeatId: () => "bea", mintSeatToken });
+    if (!joined.ok) throw new Error("join");
+    const started = startGame(joined.state, "host", 3, "99998888777766665555444433332222");
+    if (!started.ok) throw new Error(started.reason);
+    const outcome = applyDevCommand(started.state, "host", { kind: "load-state", state: saved }, devInput());
+    expect(outcome.reply).toEqual({ ok: true, message: "State loaded (seats renamed to this room's)." });
+    expect((outcome.state.game as { seatIds: string[] }).seatIds).toEqual(["host", "bea"]);
+  });
+
+  it("refuses a state that breaks the rules, readably", () => {
+    const room = startedHanabi();
+    const game = JSON.parse(JSON.stringify(room.game)) as { deck: unknown[]; clueTokens: unknown };
+    game.deck = game.deck.slice(1);
+    const outcome = applyDevCommand(room, "host", { kind: "load-state", state: game }, devInput());
+    expect(outcome.reply.message).toMatch(/^State breaks the rules:\n.+: the deck has \d, the state has \d/);
+    const schema = applyDevCommand(room, "host", { kind: "load-state", state: { ...game, clueTokens: "8" } }, devInput());
+    expect(schema.reply.message).toMatch(/^State does not match the Hanabi schema:\nclueTokens: /);
   });
 });

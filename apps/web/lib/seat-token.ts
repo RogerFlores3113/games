@@ -1,4 +1,5 @@
 import { DisplayNameSchema, SeatTokenSchema } from "@games/schema";
+import { currentDevSeat, devSeatKey } from "./dev/dev-seat";
 
 /**
  * D-05: the seat token is a server-minted bearer credential persisted in
@@ -11,8 +12,15 @@ import { DisplayNameSchema, SeatTokenSchema } from "@games/schema";
  * browsers both throw on access, not just on quota exceeded.
  */
 
-/** `room:{code}` — the localStorage key a room's seat token lives under. */
+/** `room:{code}` — the localStorage key a room's seat token lives under.
+ * Dev builds only: a page opened with `?seat=2` uses `room:{code}@2`, so one
+ * browser can hold several seats (lib/dev/dev-seat.ts). The check is on the
+ * literal env reads, which Next inlines, so a production build keeps only
+ * the plain key. */
 export function seatTokenKey(code: string): string {
+  if (process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_DEV_MODE === "1") {
+    return devSeatKey(code, currentDevSeat());
+  }
   return `room:${code}`;
 }
 

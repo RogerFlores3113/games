@@ -25,10 +25,11 @@ import { JoinForm } from "../../../components/JoinForm";
 import { Lobby } from "../../../components/Lobby";
 import { BOARD_COMPONENTS, CONNECTION_PROFILES, LOBBY_COMPONENTS } from "../../../components/game-ui";
 import { Button } from "../../../components/Button";
-import { DEV_PANEL_ENABLED } from "../../../lib/dev/dev-gate";
-
-// Behind the inlined constant so a production bundle drops the panel entirely.
-const DevPanel = DEV_PANEL_ENABLED
+// Behind the dev gate (lib/dev/dev-gate.ts) written out here: only a check
+// on literal env reads in this module folds at build time, so a production
+// build emits no dev-panel chunk at all. dev-gate.test.ts pins the form.
+const DevPanel =
+  process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_DEV_MODE === "1"
   ? dynamic(() => import("../../../components/dev/DevPanel").then((m) => m.DevPanel), {
       ssr: false,
     })

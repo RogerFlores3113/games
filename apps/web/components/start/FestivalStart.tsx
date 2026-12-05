@@ -1,9 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { festiveFont } from "../fonts";
 import type { StartScreenProps } from "./start-screen";
 import { useCreateRoom } from "./use-create-room";
+
+// Behind the dev gate written out, like the room page's dev panel, so a
+// production build emits no Play-solo chunk.
+const PlaySoloButton =
+  process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_DEV_MODE === "1"
+  ? dynamic(() => import("../dev/PlaySoloButton").then((m) => m.PlaySoloButton), { ssr: false })
+  : null;
+const SOLO_SEATS = [2, 3, 4, 5] as const;
 
 /**
  * Hanabi's create-room screen: the same pixel-art fireworks night as its
@@ -66,6 +75,16 @@ export function FestivalStart({ gameId, name, initialError, children }: StartScr
             <button type="submit" className="festival-button" disabled={submitting}>
               {submitting ? "Creating..." : "Create room"}
             </button>
+            {PlaySoloButton && (
+              <PlaySoloButton
+                gameId={gameId}
+                seatChoices={SOLO_SEATS}
+                defaultSeats={3}
+                className="festival-button"
+                selectClassName="festival-input"
+                errorClassName="festival-error"
+              />
+            )}
           </form>
         </div>
       </div>
