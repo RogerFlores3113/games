@@ -1,6 +1,6 @@
 import type { Suit } from "@games/rules";
 import { burstLayoutForRank, CARD_BACK_ART, SUIT_VISUALS } from "../../lib/suit-visuals";
-import { SuitGlyph } from "./SuitGlyph";
+import { BurstSprite } from "./BurstSprite";
 
 /** Panel round 2 (visual #9): a 1px light hairline drawn outside a face-up
  * card's black outline (the outline colour and the wood are unchanged). */
@@ -39,10 +39,11 @@ export interface FireworkCardFaceProps {
 /**
  * D-09, D-11: a face-up card's burst art. `burstLayoutForRank` drives how
  * many bursts render and where — burst count is the ONLY visible rank signal
- * (no corner numeral, per owner review). Inner `SuitGlyph` instances never
- * receive `exposeSuit` — only the wrapper here carries the identity marker,
- * so a consumer scanning for `[data-glyph]` gets exactly one match per card
- * regardless of rank.
+ * (no corner numeral, per owner review). Art v2 (owner, 2026-12-05): each
+ * burst is the suit's PixelLab pixel-art sprite (BurstSprite, falling back
+ * to the vector SuitGlyph if the image fails). The sprites carry no
+ * identity marker — only the wrapper here does, so a consumer scanning for
+ * `[data-glyph]` gets exactly one match per card regardless of rank.
  */
 export function FireworkCardFace({
   suit,
@@ -93,7 +94,7 @@ export function FireworkCardFace({
               top: placement.cy * height - burstSize / 2,
             }}
           >
-            <SuitGlyph suit={suit} size={burstSize} />
+            <BurstSprite suit={suit} size={burstSize} />
           </span>
         );
       })}

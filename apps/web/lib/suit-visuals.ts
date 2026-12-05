@@ -16,8 +16,8 @@
 // below remains the single literal fallback/base token (used as the
 // gradient's final stop), so this module's shape/token contract is
 // unaffected; only SuitGlyph's fill decision changed.
-// D-09: rank is shown as burst COUNT (burstLayoutForRank) plus a small
-// corner numeral (FireworkCard.tsx owns the numeral).
+// D-09: rank is shown as burst COUNT (burstLayoutForRank) only; the corner
+// numeral was removed by the owner (06.1-07).
 // D-10: CARD_BACK_ART is a single neutral card-back motif, identical for
 // every card, carrying zero suit/rank identity.
 // D-11: all art is hand-authored inline SVG path data, coloured only via
@@ -197,6 +197,52 @@ export const SUIT_VISUALS: Readonly<Record<Suit, SuitVisual>> = {
 
 export function suitVisual(suit: Suit): SuitVisual {
   return SUIT_VISUALS[suit];
+}
+
+/**
+ * Art v2 (owner, 2026-12-05: "So you didnt use pixellab for the art of the
+ * tiles"): the default card-FACE burst is now a PixelLab-made pixel-art
+ * sprite per suit, one image per burst position (rank = number of sprites,
+ * D-09 unchanged). Each sprite keeps its suit's D-08 silhouette idea, so
+ * the seven stay distinct with colour ignored: red a compact 12-spike star,
+ * yellow a scalloped round dahlia, green a thick hollow ring, blue a 4-long
+ * 4-short cross star, white a sparse 6-ray sparkle, rainbow a dense
+ * multicolour ray disc (still "actually rainbow", 06.1-07), black a silver
+ * ring with a crown of sparks (silver-ish, never literal dark). The SVG
+ * silhouettes above stay as the fallback when an image fails to load, and
+ * as the suit glyph everywhere else (headers, clue chips, popovers).
+ *
+ * Each PNG is cropped to a square centred on its art (1px transparent
+ * margin), so `nativePx` is its real width/height. Paths are static
+ * literals (no interpolation) so a test can check every file exists.
+ */
+export interface BurstSprite {
+  src: string;
+  nativePx: number;
+}
+
+export const BURST_SPRITES: Readonly<Record<Suit, BurstSprite>> = {
+  red: { src: "/hanabi/bursts/red.png", nativePx: 28 },
+  yellow: { src: "/hanabi/bursts/yellow.png", nativePx: 34 },
+  green: { src: "/hanabi/bursts/green.png", nativePx: 34 },
+  blue: { src: "/hanabi/bursts/blue.png", nativePx: 34 },
+  white: { src: "/hanabi/bursts/white.png", nativePx: 31 },
+  rainbow: { src: "/hanabi/bursts/rainbow.png", nativePx: 32 },
+  black: { src: "/hanabi/bursts/black.png", nativePx: 34 },
+};
+
+export function burstSpriteFor(suit: Suit): BurstSprite {
+  return BURST_SPRITES[suit];
+}
+
+/**
+ * How a sprite drawn `renderedPx` wide should be resampled. Enlarged, it
+ * keeps hard pixel edges (`pixelated`); shrunk below its own size (the
+ * ~11px corner bursts on a 33px discard tile), nearest-neighbour would drop
+ * whole rays, so the browser's smooth downscale keeps the silhouette.
+ */
+export function burstImageRenderingFor(renderedPx: number, nativePx: number): "pixelated" | "auto" {
+  return renderedPx >= nativePx ? "pixelated" : "auto";
 }
 
 /**

@@ -126,11 +126,19 @@ async function resolveSuitRgb(page: Page, suit: string): Promise<string> {
   }, suit);
 }
 
-/** Reads the first `<svg><path>` under `locator` and reports whether its
- * fill is a `url(#...)` reference that resolves (via `document.getElementById`)
- * to a `<linearGradient>` — the live-render proof for D-11's gradient art. */
+/** Art v2 (owner, 2026-12-05): a rainbow face's bursts are the PixelLab
+ * rainbow sprite. Reports whether one has loaded under `locator` (a real
+ * decoded image, not a broken one); failing that, whether the vector
+ * fallback is there — the first `<svg><path>` whose fill is a `url(#...)`
+ * reference resolving to a `<linearGradient>` (D-11's gradient art). */
 async function gradientFillInfo(locator: Locator): Promise<{ ok: boolean; reason: string }> {
   return locator.evaluate((el) => {
+    const sprite = el.querySelector('img[src$="/hanabi/bursts/rainbow.png"]') as HTMLImageElement | null;
+    if (sprite) {
+      return sprite.complete && sprite.naturalWidth > 0
+        ? { ok: true, reason: "rainbow sprite loaded" }
+        : { ok: false, reason: "rainbow sprite not loaded yet" };
+    }
     const path = el.querySelector("svg path");
     if (!path) return { ok: false, reason: "no svg path found under this element" };
     const inlineFill = (path as SVGPathElement).style.fill;
@@ -144,6 +152,7 @@ async function gradientFillInfo(locator: Locator): Promise<{ ok: boolean; reason
 }
 
 async function assertResolvableGradientFill(locator: Locator): Promise<void> {
+  await expect.poll(async () => (await gradientFillInfo(locator)).reason).toMatch(/rainbow sprite loaded|lineargradient/i);
   const info = await gradientFillInfo(locator);
   expect(info.ok, info.reason).toBe(true);
 }
