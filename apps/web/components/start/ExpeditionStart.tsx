@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { DEV_PANEL_ENABLED } from "../../lib/dev/dev-gate";
 import { pixelFont } from "../fonts";
 import type { StartScreenProps } from "./start-screen";
 import { useCreateRoom } from "./use-create-room";
 
-// Behind the inlined constant, like the room page's dev panel.
-const PlaySoloButton = DEV_PANEL_ENABLED
+// Behind the dev gate written out, like the room page's dev panel, so a
+// production build emits no Play-solo chunk.
+const PlaySoloButton =
+  process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_DEV_MODE === "1"
   ? dynamic(() => import("../dev/PlaySoloButton").then((m) => m.PlaySoloButton), { ssr: false })
   : null;
 

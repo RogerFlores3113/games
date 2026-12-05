@@ -162,3 +162,8 @@ export const HanabiViewSchema = z.strictObject({
 export type HanabiViewWire = z.infer<typeof HanabiViewSchema>;
 
 export const HANABI_GAME_ID = "hanabi" as const;
+
+// Dev mode only (see hanabi-state.ts): the whole state, for loading an
+// edited or saved game into a room on a DEV_MODE worker.
+export { HanabiStateSchema } from "./hanabi-state";
+export type { HanabiStateWire } from "./hanabi-state";

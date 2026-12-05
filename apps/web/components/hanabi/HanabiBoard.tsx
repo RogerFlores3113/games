@@ -24,13 +24,20 @@ import { groupedBySuitOrder } from "../../lib/hanabi-discard-drag-logic";
 import { OwnHand, TeammateHand } from "./Hand";
 import { Table } from "./Table";
 import { EndOverlay } from "./EndOverlay";
+import { useEndRevealDelay } from "../../lib/hanabi-end-reveal";
 import { FlyToLayer } from "./FlyToLayer";
 import { ReconnectingBanner } from "../ReconnectingBanner";
+import { RECONNECTING_INDICATOR_DELAY_MS, useDelayedFlag } from "../../lib/reconnecting-banner";
 import { SettingsModal } from "./SettingsModal";
+import { CluePreviewContext, type CluePreview, type CluePreviewApi } from "./CluePopover";
 import { useHanabiAudio } from "./useHanabiAudio";
 import { useHandDrag } from "./useHandDrag";
 import { useDiscardDrag } from "./useDiscardDrag";
 import { useBoardZoom } from "./useBoardZoom";
+import { usePendingAction } from "./usePendingAction";
+import type { DropMeta } from "./useHandDrag";
+import { SENDING_LABEL, pendingActionFor, type ActionRequestType } from "../../lib/hanabi-pending-action";
+import { useRoomStore } from "../../lib/room-store";
 
 export type HanabiActionRequest =
   | { type: "play"; cardId: string }
@@ -54,6 +61,8 @@ export interface HanabiBoardProps {
   /** Owner request (2026-09-18), host-only: sends `restart_lobby`. Same
    * "hiding is not the boundary" note as `onDeleteRoom` above. */
   onRestartLobby?: () => void;
+  /** The reconnecting banner's "Try now": redials at once, queues nothing (D-06). */
+  onRetryConnection?: () => void;
 }
 
 
@@ -76,6 +85,7 @@ export function HanabiBoard({
   reconnecting = false,
   onDeleteRoom,
   onRestartLobby,
+  onRetryConnection,
 }: HanabiBoardProps) {
   const isHost = view.youSeatId !== null && view.youSeatId === view.hostSeatId;
   // Parsed against the same strict wire schema the server's fail-closed gate
@@ -95,11 +105,26 @@ export function HanabiBoard({
     }
   }, [parsed]);
 
-  const audio = useHanabiAudio(game, reconnecting);
+  // Changes only on a real resync (the first view after a reconnect), never
+  // on a resume "verify" blip: the motion and sound baselines reset on it
+  // (D-29), so a live move right after a verify still flies and sounds.
+  const resyncEpoch = useRoomStore((state) => state.resyncEpoch);
+  const audio = useHanabiAudio(game, reconnecting, resyncEpoch);
+  // What the player SEES of a reconnect (banner, own seat label) waits out a
+  // one-round-trip resume check; input is off from the first instant.
+  const showReconnecting = useDelayedFlag(reconnecting, RECONNECTING_INDICATOR_DELAY_MS);
   // UAT gap 16: the id of the one opponent tile whose quick-clue popover is
   // open, or null — replaces the deleted CluePicker's clueTarget/clueValue/
   // previewClue selection state entirely (a tile click IS the target+value).
   const [clueOpenCardId, setClueOpenCardId] = useState<string | null>(null);
+  // Panel round 1: the open popover's hovered/focused choice, as the set of
+  // cards it would touch — read by every TeammateCard through context so
+  // the preview reaches sibling tiles without new props through Hand.tsx.
+  const [cluePreview, setCluePreview] = useState<CluePreview | null>(null);
+  const cluePreviewApi = useMemo<CluePreviewApi>(
+    () => ({ preview: cluePreview, setPreview: setCluePreview }),
+    [cluePreview],
+  );
   const [justCluedIds, setJustCluedIds] = useState<ReadonlySet<string>>(new Set());
   const prevHistoryLengthRef = useRef<number | null>(null);
   const clueClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,11 +233,49 @@ export function HanabiBoard({
   }
 
   const ended = view.status === "ended";
+  const endRevealDelay = useEndRevealDelay(ended, reconnecting);
+
+  // Panel r1 (motion #1 / realtime #1): the viewer's own move in flight.
+  // The server's refusal of a move arrives as an `error` frame the store
+  // records (room-store's `actionError`); see usePendingAction for how a
+  // move is confirmed, refused, timed out or lost to a dropped connection.
+  const actionError = useRoomStore((state) => state.actionError);
+  // The type of the last request actually sent: an error frame is pinned on
+  // the move in flight only when that move was the last thing sent.
+  const lastSentTypeRef = useRef<ActionRequestType | null>(null);
+  const pendingAction = usePendingAction({
+    game,
+    reconnecting,
+    showReconnecting,
+    resyncEpoch,
+    ended,
+    actionError,
+    lastSentTypeRef,
+    onRejected: (given) => {
+      if (given.cardId !== null) drag.dropOriginsRef.current.delete(given.cardId);
+    },
+    // No reply in time: redial now (nothing is resent, D-06); the first
+    // fresh view after the reconnect decides the held move.
+    onStalled: onRetryConnection,
+  });
+  const inFlight = pendingAction.pending;
 
   // D-06: defense in depth — a click that slips past a disabled control
   // still never reaches onAction while the view is stale or the game ended.
-  function act(request: HanabiActionRequest): void {
+  // Panel r1: one play/discard/clue in flight at a time; a second is
+  // dropped with a short notice saying why. Nothing is queued.
+  function act(request: HanabiActionRequest, meta?: DropMeta): void {
     if (reconnecting || ended) return;
+    const next = game !== null ? pendingActionFor(request, game, meta?.dropOffset ?? null) : null;
+    if (next !== null) {
+      if (pendingAction.isInFlight()) {
+        if (next.cardId !== null) drag.dropOriginsRef.current.delete(next.cardId);
+        pendingAction.nudgeStillSending();
+        return;
+      }
+      pendingAction.begin(next);
+    }
+    lastSentTypeRef.current = request.type;
     onAction(request);
   }
 
@@ -226,8 +289,15 @@ export function HanabiBoard({
   // pointer measurements through the current zoom factor from their very
   // first render.
   const boardZoom = useBoardZoom();
-  const drag = useHandDrag({ game, ctx, onDropRequest: act, zoom: boardZoom });
+  const drag = useHandDrag({ game, ctx, onDropRequest: act, zoom: boardZoom, resyncEpoch });
   const discardDrag = useDiscardDrag({ game, ctx, onDropRequest: act, zoom: boardZoom });
+
+  // A new drag clears the last move's notice.
+  const dragging = drag.dragState !== null;
+  const { dismissNotice } = pendingAction;
+  useEffect(() => {
+    if (dragging) dismissNotice();
+  }, [dragging, dismissNotice]);
 
   if (!game) {
     return (
@@ -284,11 +354,13 @@ export function HanabiBoard({
 
   // D-16: only computed while a drag is in flight, so Table never carries
   // drop-zone highlight/reason styling outside an active drag.
+  // Panel r1: while a move is in flight both zones read "Sending…".
+  const sendingStatus = { enabled: false, reason: SENDING_LABEL };
   const dropStatus =
     drag.dragState !== null
       ? {
-          play: dropZoneStatus(game, "play", drag.dragState.cardId, ctx),
-          discard: dropZoneStatus(game, "discard", drag.dragState.cardId, ctx),
+          play: inFlight !== null ? sendingStatus : dropZoneStatus(game, "play", drag.dragState.cardId, ctx),
+          discard: inFlight !== null ? sendingStatus : dropZoneStatus(game, "discard", drag.dragState.cardId, ctx),
           hovered: drag.dragState.target.kind,
         }
       : null;
@@ -334,6 +406,11 @@ export function HanabiBoard({
 
   return (
     <main
+      data-testid="hanabi-board"
+      // The RAW reconnecting flag (input off from the first instant), for
+      // tests and tools: the banner and own seat label wait 400ms, so "no
+      // banner" does not mean "connected".
+      data-reconnecting={String(reconnecting)}
       className="table-backdrop relative flex min-h-screen flex-col gap-[3px] overflow-y-auto px-[length:var(--space-md)] py-0"
     >
       {/* 06.2-13: the gear trigger is absolutely positioned relative to this
@@ -364,7 +441,7 @@ export function HanabiBoard({
         </button>
       </span>
 
-      {reconnecting && <ReconnectingBanner />}
+      {showReconnecting && <ReconnectingBanner onRetry={onRetryConnection} seatHeld />}
 
       {/* UAT gap 11: the whole board+hands region scales uniformly above the
           1280x720 floor via CSS `zoom` (see useBoardZoom/computeBoardZoom) —
@@ -373,25 +450,27 @@ export function HanabiBoard({
           still holds byte-for-byte. */}
       <div className="flex min-h-0 flex-1 flex-col gap-[2px]" style={{ zoom: boardZoom }}>
         <div data-testid="teammates-band" className="flex flex-none flex-wrap justify-center gap-[length:var(--space-xs)]">
-          {teammates.map((hand) => (
-            <TeammateHand
-              key={hand.seatId}
-              hand={hand}
-              label={labelFor(hand.seatId)}
-              connected={isSeatConnected(view.seats, hand.seatId)}
-              variant={game.variant}
-              isActive={hand.seatId === game.activeSeatId}
-              justCluedIds={justCluedIds}
-              game={game}
-              ctx={ctx}
-              openCardId={clueOpenCardId}
-              onToggleCard={handleToggleClueCard}
-              onGiveClue={handleGiveClue}
-              hintsVisible={hintsVisibleIds}
-              accumulateHints={keepHints}
-              tileColor={tileColorCss}
-            />
-          ))}
+          <CluePreviewContext.Provider value={cluePreviewApi}>
+            {teammates.map((hand) => (
+              <TeammateHand
+                key={hand.seatId}
+                hand={hand}
+                label={labelFor(hand.seatId)}
+                connected={isSeatConnected(view.seats, hand.seatId)}
+                variant={game.variant}
+                isActive={hand.seatId === game.activeSeatId}
+                justCluedIds={justCluedIds}
+                game={game}
+                ctx={ctx}
+                openCardId={clueOpenCardId}
+                onToggleCard={handleToggleClueCard}
+                onGiveClue={handleGiveClue}
+                hintsVisible={hintsVisibleIds}
+                accumulateHints={keepHints}
+                tileColor={tileColorCss}
+              />
+            ))}
+          </CluePreviewContext.Provider>
         </div>
 
         <div className="flex min-h-0 flex-1 justify-center">
@@ -407,6 +486,8 @@ export function HanabiBoard({
             onGroupDiscardBySuit={controlsDisabled ? undefined : handleGroupDiscardBySuit}
             turnSignText={turnSignText(game, labelFor, ended)}
             isYourTurn={game.isYourTurn && !ended}
+            labelFor={labelFor}
+            reconnecting={reconnecting}
           />
         </div>
 
@@ -431,9 +512,10 @@ export function HanabiBoard({
               variant={game.variant}
               roomCode={view.code}
               youSeatId={view.youSeatId}
-              connected={view.youSeatId !== null ? isSeatConnected(view.seats, view.youSeatId) : true}
+              connected={!showReconnecting && (view.youSeatId !== null ? isSeatConnected(view.seats, view.youSeatId) : true)}
               isYourTurn={game.isYourTurn && !ended}
               turnText={turnIndicatorText(game, view.seats, labelFor, ended)}
+              sending={inFlight !== null && !ended}
               justCluedIds={justCluedIds}
               disabled={controlsDisabled}
               onKeyAction={handleKeyAction}
@@ -446,6 +528,10 @@ export function HanabiBoard({
               hintsVisible={hintsVisibleIds}
               accumulateHints={keepHints}
               tileColor={tileColorCss}
+              sendingCardId={inFlight?.cardId ?? null}
+              sendingOffset={inFlight?.dropOffset ?? null}
+              returningCardId={pendingAction.returningCardId}
+              notice={pendingAction.notice}
             />
           </div>
         </div>
@@ -453,7 +539,7 @@ export function HanabiBoard({
 
       <PhotoCredit credit={TABLE_IMAGE_CREDIT} theme="dark" />
 
-      <FlyToLayer game={game} reconnecting={reconnecting} suppressedCardIds={drag.droppedCardIdsRef} />
+      <FlyToLayer game={game} reconnecting={reconnecting} resyncEpoch={resyncEpoch} dropOrigins={drag.dropOriginsRef} />
 
       <SettingsModal
         open={settingsOpen}
@@ -470,7 +556,15 @@ export function HanabiBoard({
         onDeleteRoom={onDeleteRoom}
       />
 
-      {ended && <EndOverlay game={game} isHost={isHost} onRestartLobby={onRestartLobby} />}
+      {ended && (
+        <EndOverlay
+          game={game}
+          isHost={isHost}
+          onRestartLobby={onRestartLobby}
+          hostLabel={view.hostSeatId ? labelFor(view.hostSeatId) : undefined}
+          revealDelayMs={endRevealDelay}
+        />
+      )}
     </main>
   );
 }

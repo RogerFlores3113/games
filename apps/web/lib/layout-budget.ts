@@ -385,6 +385,9 @@ const DISCARD_TILE_SIZE = discardTileSizeFor(
  * line): 16x22. */
 export const DISCARD_TILE_WIDTH_PX = DISCARD_TILE_SIZE.tileWidth;
 export const DISCARD_TILE_HEIGHT_PX = DISCARD_TILE_SIZE.tileHeight;
+/** How many discard tiles the compact pile shows before it clips — past
+ * this, Table.tsx gives the last cell to a "+N" overflow badge. */
+export const DISCARD_VISIBLE_CAPACITY = DISCARD_TILE_SIZE.columns * DISCARD_TILE_SIZE.rows;
 
 /**
  * UI-SPEC "Top (teammate hands)" row, this phase (06.2-21, owner review:

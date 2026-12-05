@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyPendingOrder,
   discardDropIndex,
+  fullOrderDropIndex,
   groupedBySuitOrder,
   reorderedDiscardIds,
   requestForDiscardDrop,
@@ -129,5 +130,39 @@ describe("groupedBySuitOrder", () => {
     const copy = [...discard];
     groupedBySuitOrder(discard, suitOrder);
     expect(discard).toEqual(copy);
+  });
+});
+
+describe("fullOrderDropIndex (panel round 2: compact pile shows the newest tiles)", () => {
+  const order = ["a", "b", "c", "d", "e", "f"];
+
+  it("is the identity when every tile is on screen", () => {
+    const visible = ["a", "b", "d", "e", "f"]; // dragging c
+    for (let i = 0; i <= visible.length; i += 1) {
+      expect(fullOrderDropIndex(i, visible, "c", order)).toBe(i);
+    }
+  });
+
+  it("maps an index among the newest tiles back into the full order", () => {
+    // a, b sit behind the "+2 older" badge; dragging f onto the slot before d.
+    const visible = ["c", "d", "e"];
+    expect(fullOrderDropIndex(1, visible, "f", order)).toBe(3);
+    expect(requestForDiscardDrop(fullOrderDropIndex(1, visible, "f", order), "f", order)?.cardIds).toEqual([
+      "a",
+      "b",
+      "c",
+      "f",
+      "d",
+      "e",
+    ]);
+    // After the last visible tile: just past it.
+    expect(fullOrderDropIndex(3, visible, "f", order)).toBe(5);
+    // Before the first visible tile: still after the hidden older ones.
+    expect(fullOrderDropIndex(0, visible, "f", order)).toBe(2);
+  });
+
+  it("falls back to the on-screen index with no tiles or an unknown id", () => {
+    expect(fullOrderDropIndex(0, [], "a", order)).toBe(0);
+    expect(fullOrderDropIndex(0, ["zz"], "a", order)).toBe(0);
   });
 });

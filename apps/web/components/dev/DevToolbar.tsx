@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { DevShortcutWire, RoomView } from "@games/schema";
 import { safeGetItem, safeSetItem } from "../../lib/safe-storage";
 import type { DevResultFrame } from "../../lib/dev/dev-store";
@@ -20,6 +20,8 @@ export interface DevToolbarProps {
   onBotsPlay: (on: boolean) => void;
   result: DevResultFrame | null;
   inControl: boolean;
+  /** Seat-tab controls, for games that offer them (see DevSeatTabs). */
+  seatTabs?: ReactNode;
 }
 
 const PICK_HINT = "Right-click a boss, a weather chip or an objective for more.";
@@ -42,6 +44,7 @@ export function DevToolbar({
   onBotsPlay,
   result,
   inControl,
+  seatTabs,
 }: DevToolbarProps) {
   const [folded, setFolded] = useState(() => safeGetItem(COLLAPSED_KEY) === "1");
   const fits = useToolbarRoom((room) => room.fits);
@@ -91,6 +94,9 @@ export function DevToolbar({
         <button type="button" data-testid="dev-toolbar-fill-start" className={`${devButtonClass} ${compact}`} disabled={inControl} onClick={onFillAndStart}>
           Fill with bots and start
         </button>
+      )}
+      {!collapsed && seatTabs !== undefined && (
+        <span className="flex items-center gap-0.5 border-l border-[var(--color-border)] pl-1">{seatTabs}</span>
       )}
       {!collapsed && onToolbar.map((shortcut) => (
         <span key={shortcut.id} className="flex items-center gap-0.5 border-l border-[var(--color-border)] pl-1">

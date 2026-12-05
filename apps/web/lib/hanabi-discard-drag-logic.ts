@@ -73,6 +73,30 @@ export function discardDropIndex(
   return tiles.length;
 }
 
+/** Panel round 2: `discardDropIndex` counts only the tiles that are on
+ * screen (the dragged one excluded), but the compact pile now shows the
+ * NEWEST tiles behind a "+N older" badge, so that index is no longer an
+ * index into the full order. Maps it to the matching index in
+ * `order` minus `draggedId` (what `reorderedDiscardIds` inserts into) by
+ * the id of the tile it lands before, or one past the last on-screen tile.
+ * Identity when the on-screen tiles are the whole order; falls back to
+ * `visibleIndex` when there are no tiles or an id is unknown. */
+export function fullOrderDropIndex(
+  visibleIndex: number,
+  tileIds: readonly string[],
+  draggedId: string,
+  order: readonly string[],
+): number {
+  if (tileIds.length === 0) return visibleIndex;
+  const without = order.filter((id) => id !== draggedId);
+  if (visibleIndex < tileIds.length) {
+    const at = without.indexOf(tileIds[Math.max(0, visibleIndex)]!);
+    return at === -1 ? visibleIndex : at;
+  }
+  const last = without.indexOf(tileIds[tileIds.length - 1]!);
+  return last === -1 ? visibleIndex : last + 1;
+}
+
 /** Resolves a completed discard-tile drop into the request to send, or
  * `null` when the resulting order equals the current order (a no-op drop
  * sends nothing). No legality/reconnecting/ended gate lives here — the

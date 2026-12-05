@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { markSoloRoom, readBotsPlay, takeSoloStart, writeBotsPlay } from "./dev-solo";
+import { markSoloRoom, readBotsPlay, soloSeats, takeSoloStart, writeBotsPlay } from "./dev-solo";
 
 const backing = new Map<string, string>();
 const fakeStorage = {
@@ -29,5 +29,16 @@ describe("dev solo rooms", () => {
     expect(readBotsPlay("XYZ789")).toBe(false);
     writeBotsPlay("XYZ789", true);
     expect(readBotsPlay("XYZ789")).toBe(true);
+  });
+
+  it("fills to the asked table size within the game's limits, else its minimum", () => {
+    const limits = { min: 2, max: 5 };
+    expect(soloSeats("NONE00", limits)).toBe(2);
+    markSoloRoom("ABC123", 4);
+    expect(soloSeats("ABC123", limits)).toBe(4);
+    markSoloRoom("ABC123", 9);
+    expect(soloSeats("ABC123", limits)).toBe(5);
+    markSoloRoom("ABC123");
+    expect(soloSeats("ABC123", limits)).toBe(2);
   });
 });

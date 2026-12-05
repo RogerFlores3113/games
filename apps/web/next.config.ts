@@ -14,6 +14,12 @@ const nextConfig: NextConfig = {
   // The dev-only route indicator sits over the canvas's bottom-left corner,
   // covering game labels in screenshots.
   devIndicators: false,
+  // Dev mode's web gate (lib/dev/dev-gate.ts) reads NEXT_PUBLIC_DEV_MODE.
+  // Next inlines a NEXT_PUBLIC_ var only when it is set at build time; left
+  // unset, the read stays a runtime lookup and the dev tools' chunks still
+  // ship. Defining it ("" when unset) makes the gate a build-time constant,
+  // so a production build drops the dev tools entirely.
+  env: { NEXT_PUBLIC_DEV_MODE: process.env.NEXT_PUBLIC_DEV_MODE ?? "" },
 };
 
 export default nextConfig;

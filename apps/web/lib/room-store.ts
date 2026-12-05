@@ -42,7 +42,41 @@ export interface RoomStoreState {
    * the host" copy from "closed for sitting idle" without a second terminal
    * status — the underlying disconnect/cleanup is identical either way. */
   closeReason: "host_deleted" | null;
+  /** Panel r1 (realtime #1): the last `error` frame that arrived while
+   * seated, i.e. the server refusing one of this seat's in-game actions.
+   * Purely informational: it never touches `view` or `status`. A board may
+   * read it to tell the player their move was not accepted; a board that
+   * ignores it behaves exactly as before. */
+  actionError: ActionErrorRecord | null;
+  /** Changes whenever `view` is replaced by a fresh join answer: a
+   * `joined` frame, or a `state` frame that arrives while the status was
+   * not "seated" (i.e. the first view after a real reconnect). It does NOT
+   * change for an ordinary live `state` frame, nor across a resume "verify"
+   * (room-socket.ts), which flips the status to "reconnecting" for one round
+   * trip on a socket that never closed and is settled back to "seated"
+   * before the next frame is applied. Boards that animate or sound live
+   * transitions reset their baselines on a change here (D-29: a resync is
+   * never replayed), instead of on every "reconnecting" flip. Purely
+   * informational; Expedition does not read it. */
+  resyncEpoch: number;
 }
+
+export interface ActionErrorRecord {
+  /** Increases with every recorded error (never reset), so a repeat of the
+   * same code is still a new event. */
+  seq: number;
+  code: RefusalReason;
+  /** The game's own closed refusal code, when the server sent one. */
+  gameErrorCode: string | null;
+}
+
+/** Module-level so `reset()` never rewinds it: a board compares sequence
+ * numbers to tell a new error from one it already handled. */
+let actionErrorSeq = 0;
+
+/** Module-level for the same reason: `resyncEpoch` only ever moves forward
+ * between resets, so a board can compare it by identity. */
+let resyncEpochSeq = 0;
 
 export interface RoomStoreActions {
   /** Applies one inbound `ServerMessage` to the store. This is the ONLY
@@ -64,6 +98,8 @@ const initialState: RoomStoreState = {
   seatId: null,
   joinError: null,
   closeReason: null,
+  actionError: null,
+  resyncEpoch: 0,
 };
 
 export const useRoomStore = create<RoomStoreState & RoomStoreActions>((set, get) => ({
@@ -72,15 +108,22 @@ export const useRoomStore = create<RoomStoreState & RoomStoreActions>((set, get)
   applyServerMessage: (message) => {
     switch (message.type) {
       case "joined":
+        resyncEpochSeq += 1;
         set({
           view: message.view,
           seatId: message.seatId,
           status: "seated",
           refusalReason: null,
           joinError: null,
+          resyncEpoch: resyncEpochSeq,
         });
         return;
       case "state":
+        if (get().status !== "seated") {
+          resyncEpochSeq += 1;
+          set({ view: message.view, status: "seated", resyncEpoch: resyncEpochSeq });
+          return;
+        }
         set({ view: message.view, status: "seated" });
         return;
       case "refused":
@@ -111,7 +154,18 @@ export const useRoomStore = create<RoomStoreState & RoomStoreActions>((set, get)
         // Otherwise a non-fatal protocol error (e.g. `not_host` from an
         // unauthorized action attempt) — the server's own state broadcast is
         // still the source of truth, so this deliberately does not mutate
-        // `view`.
+        // `view`. Panel r1: once seated it is recorded as `actionError`
+        // (view and status untouched) so a board can say the move failed.
+        if (get().status === "seated") {
+          actionErrorSeq += 1;
+          set({
+            actionError: {
+              seq: actionErrorSeq,
+              code: message.code,
+              gameErrorCode: message.gameError?.code ?? null,
+            },
+          });
+        }
         return;
       default:
         return;

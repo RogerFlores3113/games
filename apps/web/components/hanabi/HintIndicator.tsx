@@ -1,6 +1,8 @@
+import type { Suit } from "@games/rules";
 import type { CardFacts } from "../../lib/hanabi-visual-logic";
 import { hintDisplayFor } from "../../lib/hanabi-hint-logic";
-import { SUIT_VISUALS } from "../../lib/suit-visuals";
+import { CARD_LAYER } from "../../lib/hanabi-layers";
+import { SUIT_VISUALS, type KeepClearDisc } from "../../lib/suit-visuals";
 import { SuitGlyph } from "./SuitGlyph";
 
 export interface HintIndicatorProps {
@@ -14,6 +16,13 @@ export interface HintIndicatorProps {
    * the latest — see `hintDisplayFor`'s comment for why the two modes
    * differ. Defaults to false, i.e. gap 34's latest-only display. */
   accumulate?: boolean;
+  /** Panel round 2 (visual #1): on a FACE-UP tile, the face's box and the
+   * discs of its rank bursts (`burstKeepClearFor`), in this overlay's own
+   * pixel coordinates, which the colour-glyph chips must stay inside and
+   * clear of, since burst count is the face's only rank signal. Only a teammate's face-up tile
+   * passes this; a card back (the viewer's own hand, a spectator's view)
+   * has nothing to keep clear and keeps the top-centre chip. */
+  keepClear?: FaceKeepClear;
 }
 
 /** Ring thickness, shared by the single-colour box-shadow ring and the
@@ -24,6 +33,178 @@ const RING_PX = 3;
  * top half and a bottom half (the owner's chosen layout) rather than left/
  * right, which reads as two separate marks rather than one ring. */
 const RING_START_DEG = 270;
+
+/** Horizontal room the glyph chip keeps clear of the tile edges (its own
+ * inset plus padding on both sides). */
+const GLYPH_CHIP_INSET_PX = 12;
+const GLYPH_GAP_PX = 2;
+const GLYPH_CHIP_TOP_PX = 3;
+
+/**
+ * Pixel size for each clued-colour glyph on a tile `width` px wide carrying
+ * `count` glyphs: 20% of the card width (18px on an 88px own-hand card,
+ * 13px on a 64px teammate card), never below 10px, and shrunk so a
+ * row of several glyphs (keep-hints on, e.g. a rainbow tile touched by
+ * several colours) still fits inside the tile instead of being clipped.
+ * Exported for its unit test.
+ */
+export function hintGlyphSizeFor(width: number, count: number): number {
+  const base = Math.max(10, Math.round(width * 0.2));
+  if (count <= 1) return base;
+  const fit = Math.floor((width - GLYPH_CHIP_INSET_PX - GLYPH_GAP_PX * (count - 1)) / count);
+  return Math.max(10, Math.min(base, fit));
+}
+
+/** Glyph sizes tried, largest first, for the chips drawn on a face-up tile
+ * (`clueGlyphChipsFor`), plus chip padding, glyph gap and edge margin. 10px
+ * is the preferred size; a crowded face (a rank-1 burst filling the tile,
+ * rank 4's narrow middle band) steps down to 9 or 8px rather than cover a
+ * burst. */
+export const FACE_GLYPH_SIZES = [10, 9, 8] as const;
+const FACE_CHIP_PAD_PX = 1;
+const FACE_CHIP_GAP_PX = 1;
+const FACE_CHIP_MARGIN_PX = 1;
+/** Clearance kept between a chip and a burst disc, for anti-aliasing. */
+const FACE_CHIP_CLEARANCE_PX = 0.5;
+
+/** What a face-up tile's chips must keep clear of, in this overlay's own
+ * pixel coordinates: the face's burst discs, and the face's visible box
+ * (`width` x `height` from the overlay's origin) the chips must stay in. */
+export interface FaceKeepClear {
+  discs: readonly KeepClearDisc[];
+  width: number;
+  height: number;
+}
+
+export interface ClueGlyphChip {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** How many of the clued colours (oldest first) this chip carries. */
+  count: number;
+  direction: "row" | "column";
+  glyphSize: number;
+}
+
+export interface ChipBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function chipSize(count: number, glyph: number, direction: ClueGlyphChip["direction"]): { width: number; height: number } {
+  const long = count * glyph + (count - 1) * FACE_CHIP_GAP_PX + 2 * FACE_CHIP_PAD_PX;
+  const short = glyph + 2 * FACE_CHIP_PAD_PX;
+  return direction === "row" ? { width: long, height: short } : { width: short, height: long };
+}
+
+/** True when `box`, grown by `clearance` on every side, reaches into
+ * `disc`. Exported for its test. */
+export function boxTouchesDisc(box: ChipBox, disc: KeepClearDisc, clearance = 0): boolean {
+  const nearestX = Math.max(box.left - clearance, Math.min(disc.cx, box.left + box.width + clearance));
+  const nearestY = Math.max(box.top - clearance, Math.min(disc.cy, box.top + box.height + clearance));
+  return Math.hypot(disc.cx - nearestX, disc.cy - nearestY) < disc.r;
+}
+
+function boxesOverlap(a: ChipBox, b: ChipBox, gap: number): boolean {
+  return (
+    a.left < b.left + b.width + gap &&
+    b.left < a.left + a.width + gap &&
+    a.top < b.top + b.height + gap &&
+    b.top < a.top + a.height + gap
+  );
+}
+
+type ChipPlacer = (width: number, height: number, chip: { width: number; height: number }) => { left: number; top: number };
+
+/** Candidate chip spots in preference order: the top-right corner, the
+ * top-left corner, the face's centre, the middle of the left and right
+ * edges, top-centre, bottom-left, bottom-centre. Bottom-right is the
+ * number-clue chip's corner and is never used. */
+const CHIP_ANCHORS: ReadonlyArray<{ direction: ClueGlyphChip["direction"]; place: ChipPlacer }> = [
+  { direction: "column", place: (w, _h, c) => ({ left: w - FACE_CHIP_MARGIN_PX - c.width, top: FACE_CHIP_MARGIN_PX }) },
+  { direction: "column", place: () => ({ left: FACE_CHIP_MARGIN_PX, top: FACE_CHIP_MARGIN_PX }) },
+  { direction: "row", place: (w, h, c) => ({ left: (w - c.width) / 2, top: (h - c.height) / 2 }) },
+  { direction: "column", place: (_w, h, c) => ({ left: FACE_CHIP_MARGIN_PX, top: (h - c.height) / 2 }) },
+  { direction: "column", place: (w, h, c) => ({ left: w - FACE_CHIP_MARGIN_PX - c.width, top: (h - c.height) / 2 }) },
+  { direction: "row", place: (w, _h, c) => ({ left: (w - c.width) / 2, top: FACE_CHIP_MARGIN_PX }) },
+  { direction: "row", place: (_w, h, c) => ({ left: FACE_CHIP_MARGIN_PX, top: h - FACE_CHIP_MARGIN_PX - c.height }) },
+  { direction: "row", place: (w, h, c) => ({ left: (w - c.width) / 2, top: h - FACE_CHIP_MARGIN_PX - c.height }) },
+];
+
+/**
+ * Panel round 2 (visual #1): where the colour-glyph chips go on a FACE-UP
+ * tile so they never cover a rank burst. The round-1 top-centre chip sat on
+ * burst ray tips at ranks 1-3 and, with two or three glyphs (a rainbow tile
+ * with keep-hints on), on the inner halves of rank 4/5's corner bursts.
+ * Burst count is the face's only rank signal (owner, 06.1-07), so that hid
+ * rank information.
+ *
+ * For each glyph size (largest first): all `count` glyphs share one chip at
+ * the first anchor that stays inside the face, clears every burst disc and
+ * every `avoid` box (the number-clue chip); failing that, the glyphs are
+ * spread one per chip over the free anchors, still oldest first. The first
+ * size at which every glyph finds a free spot wins. Only when none does
+ * (four or more colours on one tile) are the smallest chips placed at the
+ * first anchors not already used. Pure; exported for its test.
+ */
+export function clueGlyphChipsFor(
+  count: number,
+  face: FaceKeepClear,
+  avoid: readonly ChipBox[] = [],
+): ClueGlyphChip[] {
+  if (count <= 0) return [];
+
+  function chipAt(anchorIndex: number, n: number, glyph: number): ClueGlyphChip {
+    const anchor = CHIP_ANCHORS[anchorIndex]!;
+    const size = chipSize(n, glyph, anchor.direction);
+    const { left, top } = anchor.place(face.width, face.height, size);
+    return { left: Math.round(left), top: Math.round(top), ...size, count: n, direction: anchor.direction, glyphSize: glyph };
+  }
+
+  function fits(box: ChipBox, placed: readonly ChipBox[]): boolean {
+    if (box.left < 0 || box.top < 0 || box.left + box.width > face.width || box.top + box.height > face.height) {
+      return false;
+    }
+    if (face.discs.some((disc) => boxTouchesDisc(box, disc, FACE_CHIP_CLEARANCE_PX))) return false;
+    if (avoid.some((other) => boxesOverlap(box, other, FACE_CHIP_GAP_PX))) return false;
+    return !placed.some((other) => boxesOverlap(box, other, FACE_CHIP_GAP_PX));
+  }
+
+  for (const glyph of FACE_GLYPH_SIZES) {
+    for (let i = 0; i < CHIP_ANCHORS.length; i += 1) {
+      const chip = chipAt(i, count, glyph);
+      if (fits(chip, [])) return [chip];
+    }
+    const placed: ClueGlyphChip[] = [];
+    for (let i = 0; i < CHIP_ANCHORS.length && placed.length < count; i += 1) {
+      const chip = chipAt(i, 1, glyph);
+      if (fits(chip, placed)) placed.push(chip);
+    }
+    if (placed.length === count) return placed;
+  }
+
+  const smallest: number = FACE_GLYPH_SIZES[FACE_GLYPH_SIZES.length - 1]!;
+  const placed: ClueGlyphChip[] = [];
+  for (let i = 0; i < CHIP_ANCHORS.length && placed.length < count; i += 1) {
+    const chip = chipAt(i, 1, smallest);
+    if (!placed.some((other) => boxesOverlap(chip, other, 0))) placed.push(chip);
+  }
+  while (placed.length < count) placed.push(chipAt(0, 1, smallest));
+  return placed;
+}
+
+/** The number-clue chip's box (bottom-right, `--space-xs` inset, one
+ * Label-size digit), kept clear by the glyph chips on a face-up tile.
+ * Exported for its test. */
+export function numeralChipBox(width: number, height: number): ChipBox {
+  const inset = 4;
+  const chipWidth = 18;
+  const chipHeight = 22;
+  return { left: width - inset - chipWidth, top: height - inset - chipHeight, width: chipWidth, height: chipHeight };
+}
 
 /**
  * D-01..D-07 (HINT-01..04): replaces the deleted automatic clue-mark pip
@@ -36,7 +217,8 @@ const RING_START_DEG = 270;
  *   `--color-card-glow` luminosity colour, which this file never
  *   references. The colourblind-safe non-colour marker (a faint suit
  *   glyph, D-04) is kept alongside the ring so colour is never the sole
- *   carrier.
+ *   carrier. (It was faint, 12px at 35% opacity; it is now a full-opacity
+ *   glyph on a dark chip so a colourblind player can actually read it.)
  * - Gap 33: there is no translucent colour wash across the tile face
  *   anymore — the ring is the entire highlight; it paints no fill.
  * - Gap 35: the Phase 6 luminosity frame (`data-luminosity`,
@@ -80,7 +262,7 @@ const RING_START_DEG = 270;
  * address the own-hand path directly (own-hand-source.test.ts's
  * HINT_INDICATOR_PATH scan).
  */
-function HintOverlay({ facts, visible, width, height, testId, accumulate = false }: HintIndicatorProps) {
+function HintOverlay({ facts, visible, width, height, testId, accumulate = false, keepClear }: HintIndicatorProps) {
   if (!visible) return null;
 
   const { colorHints, numberHints } = hintDisplayFor(facts, { accumulate });
@@ -119,7 +301,10 @@ function HintOverlay({ facts, visible, width, height, testId, accumulate = false
       data-testid={testId}
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-md"
-      style={{ width, height }}
+      // Above the card art and the tile-colour tint (lib/hanabi-layers.ts):
+      // without an explicit z-index this overlay painted UNDER a teammate
+      // card's z-indexed art, hiding the clue ring entirely.
+      style={{ width, height, zIndex: CARD_LAYER.hint }}
     >
       {suit !== null && (
         <>
@@ -146,17 +331,46 @@ function HintOverlay({ facts, visible, width, height, testId, accumulate = false
               style={gradientRingStyle}
             />
           )}
-          {/* One faint glyph per clued colour, in the same oldest-first
-              order as the arcs, so colour is never the sole carrier of a
-              retained clue (D-04). */}
-          <span
-            className="absolute flex items-center gap-[2px] rounded-full"
-            style={{ top: "var(--space-xs)", left: "var(--space-xs)", opacity: 0.35 }}
-          >
-            {colorHints.map((hinted) => (
-              <SuitGlyph key={hinted} suit={hinted} size={12} />
-            ))}
-          </span>
+          {/* One glyph per clued colour, in the same oldest-first order as
+              the arcs, so colour is never the sole carrier of a retained
+              clue (D-04). The glyph used to be 12px at 35% opacity, which
+              left a red-green colourblind player reading the ring hue
+              alone; it is now drawn at full opacity on a dark chip, so the
+              suit SHAPE carries the clue. Facts only: these are the
+              colours the clue itself named. Panel round 2: the round-1
+              comment claimed top-centre was free of bursts on a face-up
+              card; it is not (ranks 1-3 ray tips, rank 4/5 corner bursts
+              with several glyphs), so a face-up tile places its chips with
+              clueGlyphChipsFor instead. */}
+          {keepClear === undefined ? (
+            <span
+              data-testid="hint-color-glyphs"
+              className="absolute flex items-center rounded-full"
+              // A card back (own hand, spectator) is empty, so the chip sits
+              // top-centre and is sized to the card for legibility.
+              style={{
+                top: GLYPH_CHIP_TOP_PX,
+                left: "50%",
+                transform: "translateX(-50%)",
+                gap: GLYPH_GAP_PX,
+                padding: 2,
+                backgroundColor: "var(--color-bg)",
+                boxShadow: "0 0 0 1px var(--color-border)",
+              }}
+            >
+              {colorHints.map((hinted) => (
+                <SuitGlyph key={hinted} suit={hinted} size={hintGlyphSizeFor(width, colorHints.length)} />
+              ))}
+            </span>
+          ) : (
+            <FaceGlyphChips
+              colors={colorHints}
+              width={width}
+              height={height}
+              keepClear={keepClear}
+              avoidNumeral={rank !== null}
+            />
+          )}
         </>
       )}
       {rank !== null && (
@@ -175,6 +389,56 @@ function HintOverlay({ facts, visible, width, height, testId, accumulate = false
         </span>
       )}
     </span>
+  );
+}
+
+/** A face-up tile's glyph chips (see `clueGlyphChipsFor`): small, placed
+ * clear of every rank burst and of the number-clue chip, on a slightly
+ * translucent ground so the face still reads around them. */
+function FaceGlyphChips({
+  colors,
+  width,
+  height,
+  keepClear,
+  avoidNumeral,
+}: {
+  colors: readonly Suit[];
+  width: number;
+  height: number;
+  keepClear: FaceKeepClear;
+  avoidNumeral: boolean;
+}) {
+  const chips = clueGlyphChipsFor(colors.length, keepClear, avoidNumeral ? [numeralChipBox(width, height)] : []);
+  let start = 0;
+  return (
+    <>
+      {chips.map((chip) => {
+        const glyphs = colors.slice(start, start + chip.count);
+        start += chip.count;
+        return (
+          <span
+            key={glyphs.join("-")}
+            data-testid="hint-color-glyphs"
+            data-chip-box={`${chip.left},${chip.top},${chip.width},${chip.height}`}
+            className="absolute flex items-center justify-center rounded-[3px]"
+            style={{
+              left: chip.left,
+              top: chip.top,
+              width: chip.width,
+              height: chip.height,
+              flexDirection: chip.direction,
+              gap: FACE_CHIP_GAP_PX,
+              backgroundColor: "color-mix(in srgb, var(--color-bg) 78%, transparent)",
+              boxShadow: "0 0 0 1px var(--color-border)",
+            }}
+          >
+            {glyphs.map((hinted) => (
+              <SuitGlyph key={hinted} suit={hinted} size={chip.glyphSize} />
+            ))}
+          </span>
+        );
+      })}
+    </>
   );
 }
 

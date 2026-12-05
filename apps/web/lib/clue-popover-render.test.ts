@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { HanabiCardView, HanabiView } from "@games/rules";
 import { TeammateCard } from "../components/hanabi/TeammateCard";
+import { CluePreviewContext } from "../components/hanabi/CluePopover";
 
 function baseView(overrides: Partial<HanabiView> = {}): HanabiView {
   return {
@@ -161,14 +162,56 @@ describe("clue popover render (D-05..D-08)", () => {
     expect(fragment).toContain('data-testid="tile-clue-rank"');
   });
 
-  it("base view, red card: popover markup unchanged from before this task (single button, same classes/style)", () => {
+  // Panel round 1 updated this pin: the single colour button now also
+  // carries data-clue-value, a tooltip, whitespace-nowrap and a touch-count
+  // suffix ("Red (1 card)"). Its role, testid, accessible name, suit hue
+  // and disabled styling are what this still pins.
+  it("base view, red card: single colour button keeps its role, name, suit hue and disabled styling", () => {
     const view = baseView({ variant: "base" });
     const fragment = renderPopover(view, card({ suit: "red", rank: 3 }));
 
     expect(fragment).not.toContain('data-testid="clue-color-row"');
     expect(fragment).toMatch(
-      /<button type="button" role="menuitem" data-testid="tile-clue-color" aria-label="Give a Red clue" class="cursor-pointer rounded px-\[length:var\(--space-xs\)\] py-\[length:var\(--space-xs\)\] text-\[length:var\(--text-label\)\] transition-colors hover:bg-\[var\(--color-bg\)\] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent" style="color:var\(--color-suit-red\);line-height:var\(--text-label--line-height\)">Red<\/button>/,
+      /<button type="button" role="menuitem" data-testid="tile-clue-color" data-clue-value="red" aria-label="Give a Red clue" title="[^"]*" class="cursor-pointer whitespace-nowrap rounded px-\[length:var\(--space-xs\)\] py-\[length:var\(--space-xs\)\] text-\[length:var\(--text-label\)\] transition-colors hover:bg-\[var\(--color-bg\)\] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent" style="color:var\(--color-suit-red\);line-height:var\(--text-label--line-height\)"><span data-clue-label="">Red<\/span><span data-testid="clue-touch-count" class="font-normal"> \(1 card\)<\/span><\/button>/,
     );
+  });
+
+  it("panel round 1: each choice says how many of the teammate's cards it touches", () => {
+    const red3 = card({ id: "c1", suit: "red", rank: 3 });
+    const red1 = card({ id: "c2", suit: "red", rank: 1 });
+    const blue3 = card({ id: "c3", suit: "blue", rank: 3 });
+    const view = baseView({ otherHands: [{ seatId: "seat-2", cards: [red3, red1, blue3] }] });
+    const markup = renderToStaticMarkup(
+      createElement(TeammateCard, {
+        card: red3,
+        seatId: "seat-2",
+        game: view,
+        ctx: { reconnecting: false, ended: false, labelFor: () => "Bianca" },
+        justClued: false,
+        open: true,
+        onToggle: () => {},
+        onGiveClue: () => {},
+        hintsVisible: true,
+      }),
+    );
+    expect(markup).toMatch(/data-testid="tile-clue-color"[^>]*>.*?>Red<\/span><span[^>]*> \(2 cards\)<\/span>/);
+    expect(markup).toMatch(/data-testid="tile-clue-rank"[^>]*>.*?>3s<\/span><span[^>]*> \(2 cards\)<\/span>/);
+    expect(markup).toContain('title="Tell Bianca which of their cards are Red (touches 2 cards)"');
+    expect(markup).toContain('data-clue-value="3"');
+    // Accessible names are unchanged.
+    expect(markup).toContain('aria-label="Give a Red clue"');
+    expect(markup).toContain('aria-label="Give a 3 clue"');
+  });
+
+  it("panel round 1: the rainbow row uses the compact '(n)' count per colour", () => {
+    const view = baseView({ variant: "rainbow" });
+    const fragment = renderPopover(view, card({ suit: "rainbow", rank: 2 }));
+    expect(fragment).toMatch(/data-testid="tile-clue-color-red"[^>]*>.*?>Red<\/span><span[^>]*> \(1\)<\/span>/);
+  });
+
+  it("panel round 1: still no disabled-reason text when the choices are disabled (UAT gap 15)", () => {
+    const fragment = renderPopover(baseView({ isYourTurn: false }), card({ suit: "red", rank: 3 }));
+    expect(fragment).not.toMatch(/Not your turn|No clue tokens|Reconnecting/);
   });
 
   it("rainbow view, rainbow card, isYourTurn true and clueTokens > 0: all five row entries enabled", () => {
@@ -210,5 +253,58 @@ describe("clue popover render (D-05..D-08)", () => {
       const tag = fragment.slice(tagStart, tagEnd);
       expect(tag).toMatch(/\sdisabled=/);
     }
+  });
+});
+
+describe("panel round 1: clue touch preview and the closed-tile cursor", () => {
+  function renderTile(
+    cardView: HanabiCardView,
+    view: HanabiView,
+    preview: { cardIds: ReadonlySet<string>; color: string } | null,
+    open = false,
+  ): string {
+    return renderToStaticMarkup(
+      createElement(
+        CluePreviewContext.Provider,
+        { value: { preview, setPreview: () => {} } },
+        createElement(TeammateCard, {
+          card: cardView,
+          seatId: "seat-2",
+          game: { ...view, otherHands: [{ seatId: "seat-2", cards: [cardView] }] },
+          ctx: { reconnecting: false, ended: false },
+          justClued: false,
+          open,
+          onToggle: () => {},
+          onGiveClue: () => {},
+          hintsVisible: true,
+        }),
+      ),
+    );
+  }
+
+  it("a card in the previewed set gets a dashed outline in the clue's colour on its outer wrapper", () => {
+    const markup = renderTile(card({ id: "c1" }), baseView(), {
+      cardIds: new Set(["c1"]),
+      color: "var(--color-suit-red)",
+    });
+    expect(markup).toMatch(
+      /data-clue-tile="c1" data-clue-preview="true"[^>]*style="outline:2px dashed var\(--color-suit-red\);outline-offset:2px"/,
+    );
+  });
+
+  it("a card outside the previewed set, or with no preview, renders no outline", () => {
+    const other = renderTile(card({ id: "c1" }), baseView(), { cardIds: new Set(["c9"]), color: "var(--color-suit-red)" });
+    expect(other).not.toContain("data-clue-preview");
+    expect(other).not.toContain("outline:2px dashed");
+    expect(renderTile(card({ id: "c1" }), baseView(), null)).not.toContain("outline:2px dashed");
+  });
+
+  it("a tile whose popover cannot open (not your turn, no clue tokens) shows the default cursor, not a pointer", () => {
+    const notYourTurn = renderTile(card(), baseView({ isYourTurn: false }), null);
+    const noTokens = renderTile(card(), baseView({ clueTokens: 0 }), null);
+    const canClue = renderTile(card(), baseView(), null);
+    expect(notYourTurn).toMatch(/data-testid="other-hand-card-c1"[^>]*style="[^"]*cursor:default/);
+    expect(noTokens).toMatch(/data-testid="other-hand-card-c1"[^>]*style="[^"]*cursor:default/);
+    expect(canClue).toMatch(/data-testid="other-hand-card-c1"[^>]*style="[^"]*cursor:pointer/);
   });
 });

@@ -161,6 +161,12 @@ describe("packages/rules purity", () => {
       "hanabi/hanabi-leak-check.ts",
       "hanabi/adapter.ts",
       "hanabi/test-support.ts",
+      "hanabi/initial-state.ts",
+      "hanabi/dev/bot.ts",
+      "hanabi/dev/cards.ts",
+      "hanabi/dev/check.ts",
+      "hanabi/dev/hooks.ts",
+      "hanabi/dev/shortcuts.ts",
     ];
     for (const file of files) {
       // Do not scan this test file itself — it legitimately uses node:fs/node:url

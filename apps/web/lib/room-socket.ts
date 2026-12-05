@@ -15,9 +15,17 @@ import {
 import { clearSeatToken, readJoinSeatToken, writeSeatToken } from "./seat-token";
 import { readPendingGame } from "./pending-room";
 import { isTerminalCloseCode } from "./close-codes";
-import { isPongOverdue, resolveClientHeartbeatTiming, resumeAction } from "./heartbeat";
+import {
+  cappedRetryAction,
+  isPongOverdue,
+  manualRetryAction,
+  resolveClientHeartbeatTiming,
+  resumeAction,
+  verifyAfterMsFor,
+} from "./heartbeat";
 import { useRoomStore } from "./room-store";
 import { useDevStore } from "./dev/dev-store";
+import { resolveReconnectCapMs } from "./reconnecting-banner";
 
 /**
  * Default matches `wrangler dev`'s local port (see `.env.example`). Plan 11
@@ -33,9 +41,23 @@ const HEARTBEAT_TIMING = resolveClientHeartbeatTiming(
   process.env.NEXT_PUBLIC_HEARTBEAT_PONG_TIMEOUT_MS,
 );
 
+// Same D-15 pattern: a test-only override of an opted-in game's reconnect
+// ceiling (see resolveReconnectCapMs). Unset in production.
+const RECONNECT_CAP_OVERRIDE_MS = process.env.NEXT_PUBLIC_RECONNECT_CAP_MS;
+
 export interface UseRoomSocketOptions {
   code: string;
   displayName: DisplayName | string;
+  /** Opt-in (per game, from `CONNECTION_PROFILES`): the longest wait
+   * between reconnect attempts. Unset keeps partysocket's own 30s ceiling.
+   * Read through a ref, so it may change (once the room's game is known)
+   * without replacing the live socket. See `cappedRetryAction`. */
+  reconnectCapMs?: number;
+  /** Opt-in: after a tab wakes from a gap of a whole missed heartbeat cycle
+   * on a still-OPEN socket, show the view as "reconnecting" (input off)
+   * until any frame proves the socket alive. See `resumeAction`'s
+   * `"verify"`. Read through a ref, like `reconnectCapMs`. */
+  verifyOnResume?: boolean;
 }
 
 export interface RoomSocketHandle {
@@ -47,6 +69,10 @@ export interface RoomSocketHandle {
    * the latch first, so two tabs can never ping-pong each other
    * automatically; only this explicit user action can. */
   reclaimSeat: () => void;
+  /** The reconnecting banner's "Try now": redial at once instead of waiting
+   * out the backoff. Respects the latch (never clears it, unlike
+   * `reclaimSeat`), and queues nothing (D-06). See `manualRetryAction`. */
+  retryNow: () => void;
 }
 
 /**
@@ -55,10 +81,48 @@ export interface RoomSocketHandle {
  * entirely stays inside `partysocket` itself (RESEARCH.md § Don't
  * Hand-Roll) — this hook never implements its own retry loop. It only adds
  * force-reconnect TRIGGERS on top: a raw-literal heartbeat with pong
- * timeout (D-02), and immediate reconnect on tab resume or network return
- * (D-01).
+ * timeout (D-02), immediate reconnect on tab resume or network return
+ * (D-01), the player's own "Try now", and (opt-in) a timer that stops any
+ * one backoff wait from running past `reconnectCapMs`.
  */
-export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): RoomSocketHandle {
+export function useRoomSocket({
+  code,
+  displayName,
+  reconnectCapMs,
+  verifyOnResume = false,
+}: UseRoomSocketOptions): RoomSocketHandle {
+  const effectiveCapMs = resolveReconnectCapMs(reconnectCapMs, RECONNECT_CAP_OVERRIDE_MS);
+  const reconnectCapMsRef = useRef(effectiveCapMs);
+  reconnectCapMsRef.current = effectiveCapMs;
+  const verifyOnResumeRef = useRef(verifyOnResume);
+  verifyOnResumeRef.current = verifyOnResume;
+  // True from a resume `"verify"` until the next inbound frame (or a close/
+  // open, which settles the question its own way).
+  const verifyingRef = useRef(false);
+  const capTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The current render's `cappedRetry` (declared below, once `socket`
+  // exists), so a cap timer armed by one socket instance always acts on
+  // whichever instance is live when it fires.
+  const cappedRetryRef = useRef<() => void>(() => {});
+
+  function clearCapTimer() {
+    if (capTimerRef.current !== null) {
+      clearTimeout(capTimerRef.current);
+      capTimerRef.current = null;
+    }
+  }
+
+  function armCapTimer() {
+    const capMs = reconnectCapMsRef.current;
+    if (capMs === undefined || stopReconnectingRef.current) {
+      return;
+    }
+    clearCapTimer();
+    capTimerRef.current = setTimeout(() => {
+      capTimerRef.current = null;
+      cappedRetryRef.current();
+    }, capMs);
+  }
   const applyServerMessage = useRoomStore((state) => state.applyServerMessage);
   const setStatus = useRoomStore((state) => state.setStatus);
   // Flipped true on `refused`/`superseded` so partysocket's own
@@ -111,6 +175,8 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
     maxEnqueuedMessages: 0,
     shouldReconnectOnClose: (event) => !stopReconnectingRef.current && !isTerminalCloseCode(event.code),
     onClose: (event) => {
+      verifyingRef.current = false;
+      clearCapTimer();
       if (event.code === ROOM_ABANDONED_CLOSE_CODE) {
         // WR-01: the room was garbage-collected. Its seat token is dead, and
         // reconnecting would only create a fresh empty lobby.
@@ -148,10 +214,13 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
       ) {
         setStatus(current.view !== null ? "reconnecting" : "connecting");
       }
+      armCapTimer();
     },
     onOpen: () => {
       lastHeardAtRef.current = Date.now();
       pingSentAtRef.current = null;
+      verifyingRef.current = false;
+      clearCapTimer();
       // D-05: keep the "reconnecting" banner over the last view until a
       // fresh `joined`/`state` frame actually arrives, rather than flashing
       // back to "joining" (which would drop the board in RoomClient).
@@ -183,6 +252,17 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
       // the socket is alive — recorded before attempting to parse it.
       lastHeardAtRef.current = Date.now();
 
+      if (verifyingRef.current) {
+        // A resume `"verify"` is answered: the socket that sat open through
+        // the sleep is alive after all, so the view it holds is current.
+        // Only a status the verify itself set is undone; a close, an open
+        // or a fresh `joined`/`state` would already have moved it on.
+        verifyingRef.current = false;
+        if (useRoomStore.getState().status === "reconnecting" && !joinReplyPendingRef.current) {
+          setStatus("seated");
+        }
+      }
+
       if (event.data === HEARTBEAT_PONG) {
         // The pong is a raw literal answered by the runtime's
         // setWebSocketAutoResponse (D-02/D-13) — it never reaches
@@ -213,8 +293,10 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
       if (message.type === "error" && !joinReplyPendingRef.current) {
         // WR-04: not an answer to our `join` (see joinReplyPendingRef). The
         // store would otherwise treat it as a failed join while the status
-        // is still "joining"/"reconnecting"; once seated it is a no-op there
-        // anyway, so dropping it here loses nothing.
+        // is still "joining"/"reconnecting", so it is dropped then. Panel
+        // r1: once seated it is passed on, and the store only records it as
+        // `actionError` (view and status untouched) for a board to show.
+        if (useRoomStore.getState().status === "seated") applyServerMessage(message);
         return;
       }
       if (message.type === "joined" || message.type === "refused" || message.type === "error") {
@@ -289,6 +371,31 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
     return () => clearInterval(intervalId);
   }, [sendPing]);
 
+  // Redial now. Shared by the resume path, the player's "Try now" and the
+  // opt-in reconnect cap; each caller decides WHETHER first (pure functions
+  // in heartbeat.ts), this only decides HOW.
+  const forceReconnect = useCallback(() => {
+    if (socket.readyState === 1 /* OPEN */) {
+      // A stale-but-OPEN socket has no pending backoff, so partysocket's
+      // own reconnect() closes and redials immediately.
+      socket.reconnect();
+    } else if (replacementRequestedForRef.current !== socket) {
+      // CLOSED/CLOSING: partysocket is mid-backoff and would ignore
+      // reconnect() (see socketGeneration). Guarded per instance so an
+      // `online` + `visibilitychange` burst swaps the socket only once.
+      replacementRequestedForRef.current = socket;
+      setSocketGeneration((generation) => generation + 1);
+    }
+  }, [socket]);
+
+  cappedRetryRef.current = () => {
+    if (cappedRetryAction({ latched: stopReconnectingRef.current, readyState: socket.readyState }) === "reconnect") {
+      forceReconnect();
+    }
+  };
+
+  useEffect(() => clearCapTimer, []);
+
   useEffect(() => {
     // D-01: force-reconnect immediately on tab resume or network return,
     // rather than waiting out partysocket's own backoff (up to 30s).
@@ -299,19 +406,22 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
         lastHeardAt: lastHeardAtRef.current,
         now: Date.now(),
         timing: HEARTBEAT_TIMING,
+        verifyAfterMs: verifyOnResumeRef.current ? verifyAfterMsFor(HEARTBEAT_TIMING) : undefined,
       });
       if (action === "reconnect") {
-        if (socket.readyState === 1 /* OPEN */) {
-          // A stale-but-OPEN socket has no pending backoff, so partysocket's
-          // own reconnect() closes and redials immediately.
-          socket.reconnect();
-        } else if (replacementRequestedForRef.current !== socket) {
-          // CLOSED/CLOSING: partysocket is mid-backoff and would ignore
-          // reconnect() (see socketGeneration). Guarded per instance so an
-          // `online` + `visibilitychange` burst swaps the socket only once.
-          replacementRequestedForRef.current = socket;
-          setSocketGeneration((generation) => generation + 1);
+        forceReconnect();
+      } else if (action === "verify") {
+        // The socket sat OPEN through a sleep long enough to miss a whole
+        // heartbeat; until a frame proves it alive, the view it holds may be
+        // stale. "reconnecting" keeps that view on screen but turns input
+        // off through the existing plumbing, so nothing is sent against it
+        // (D-06). The next inbound frame undoes it (onMessage); a dead
+        // socket instead hits the pong timeout and reconnects as usual.
+        if (useRoomStore.getState().status === "seated") {
+          verifyingRef.current = true;
+          setStatus("reconnecting");
         }
+        sendPing();
       } else if (action === "ping") {
         sendPing();
       }
@@ -338,7 +448,7 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
         window.removeEventListener("online", handleResume);
       }
     };
-  }, [socket, sendPing]);
+  }, [socket, sendPing, forceReconnect, setStatus]);
 
   useEffect(() => {
     const pending = pongCheckTimeoutsRef.current;
@@ -358,5 +468,16 @@ export function useRoomSocket({ code, displayName }: UseRoomSocketOptions): Room
     socket.reconnect();
   }, [socket, setStatus]);
 
-  return { socket, reclaimSeat };
+  const retryNow = useCallback(() => {
+    const action = manualRetryAction({
+      latched: stopReconnectingRef.current,
+      readyState: socket.readyState,
+      joinReplyPending: joinReplyPendingRef.current,
+    });
+    if (action === "reconnect") {
+      forceReconnect();
+    }
+  }, [socket, forceReconnect]);
+
+  return { socket, reclaimSeat, retryNow };
 }

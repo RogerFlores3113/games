@@ -35,6 +35,11 @@ const REMOTE_BASE_URL = process.env.PLAYWRIGHT_BASE_URL;
 // before running `npx playwright test` locally.
 const E2E_HEARTBEAT_INTERVAL_MS = "1000";
 const E2E_HEARTBEAT_PONG_TIMEOUT_MS = "1000";
+// Hanabi's opt-in reconnect ceiling (8s in production) redials a closed
+// socket on its own timer. hanabi-realtime's RT-04 proves that only the
+// visibility handler reseats a hidden tab, so the ceiling is pushed out of
+// any spec's reach here; heartbeat.test.ts covers the ceiling itself.
+const E2E_RECONNECT_CAP_MS = "600000";
 const E2E_SOCKET_STALE_MS = 5000;
 const E2E_ZOMBIE_SWEEP_INTERVAL_MS = 1000;
 
@@ -80,6 +85,7 @@ export default defineConfig({
             ...process.env,
             NEXT_PUBLIC_HEARTBEAT_INTERVAL_MS: E2E_HEARTBEAT_INTERVAL_MS,
             NEXT_PUBLIC_HEARTBEAT_PONG_TIMEOUT_MS: E2E_HEARTBEAT_PONG_TIMEOUT_MS,
+            NEXT_PUBLIC_RECONNECT_CAP_MS: E2E_RECONNECT_CAP_MS,
             // Keep the web app's worker target in sync with the (possibly
             // overridden) WORKER_PORT above — see origin.ts, which already
             // allows any loopback origin/port.

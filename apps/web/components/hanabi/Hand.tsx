@@ -3,6 +3,8 @@ import type { Clue, HanabiCardView, HanabiView, Variant } from "@games/rules";
 import { shiftOffsetsForDrag } from "../../lib/hanabi-drag-logic";
 import type { ActionContext } from "../../lib/hanabi-visual-logic";
 import { NOTE_ROW_PX } from "../../lib/layout-budget";
+import { BOARD_LAYER } from "../../lib/hanabi-layers";
+import { SENDING_LABEL } from "../../lib/hanabi-pending-action";
 import { NoteBox } from "./NoteBox";
 import { CARD_WIDTH, OwnHandCard } from "./OwnHandCard";
 import { TeammateCard } from "./TeammateCard";
@@ -158,6 +160,11 @@ export interface OwnHandProps {
   connected: boolean;
   isYourTurn: boolean;
   turnText: string;
+  /** Panel r2: the viewer's own move is in flight. The turn indicator keeps
+   * its text (it still answers "whose turn is it?", and tests read it) and
+   * shows the in-flight state through `data-sending`, a dimmed pill and a
+   * small separate "Sending…" label beside it. */
+  sending?: boolean;
   justCluedIds: ReadonlySet<string>;
   disabled: boolean;
   /** HAND-02 (owner request, 2026-09-19): the P/D keyboard fallback for a
@@ -189,6 +196,16 @@ export interface OwnHandProps {
   accumulateHints?: boolean;
   /** TILE-03/D-13: the viewer's personal tile-colour preference. */
   tileColor?: string;
+  /** Panel r1 (motion #1): the card whose play/discard is in flight, held
+   * at its drop point (`sendingOffset`, pre-zoom px; null holds it in its
+   * slot), and the card just handed back after a refused or lost move. */
+  sendingCardId?: string | null;
+  sendingOffset?: { x: number; y: number } | null;
+  returningCardId?: string | null;
+  /** Panel r1 (realtime #1): a one-line note about the viewer's last move
+   * (refused, unanswered, lost to a dropped connection). Floats just above
+   * the band, so it takes no layout height (UI-11's 1280x720 budget). */
+  notice?: { id: number; text: string } | null;
 }
 
 /** D-02/D-15/D-19: the viewer's own hand. Every `OwnHandCard` receives only
@@ -206,6 +223,7 @@ export function OwnHand({
   connected,
   isYourTurn,
   turnText,
+  sending = false,
   justCluedIds,
   disabled,
   onKeyAction,
@@ -218,6 +236,10 @@ export function OwnHand({
   hintsVisible,
   accumulateHints = false,
   tileColor,
+  sendingCardId = null,
+  sendingOffset = null,
+  returningCardId = null,
+  notice = null,
 }: OwnHandProps) {
   // DRAG-01/D-08: the drop-gap preview — a pure function of the current
   // hand order and drag state (see shiftOffsetsForDrag's own header), never
@@ -240,15 +262,36 @@ export function OwnHand({
     <section
       data-testid="own-band"
       data-active={String(isYourTurn)}
-      className="board-surface flex flex-col items-center gap-[2px] rounded-md p-[2px]"
+      className="board-surface relative flex flex-col items-center gap-[2px] rounded-md p-[2px]"
       style={{
         boxShadow: isYourTurn ? "0 0 0 2px var(--color-turn), 0 0 12px 0 rgba(155, 101, 247, 0.4)" : "none",
       }}
     >
+      {notice !== null && (
+        <p
+          key={notice.id}
+          role="status"
+          data-testid="action-notice"
+          className="action-notice pointer-events-none absolute whitespace-nowrap rounded px-[length:var(--space-sm)] text-[length:var(--text-label)] font-semibold"
+          style={{
+            zIndex: BOARD_LAYER.notice,
+            bottom: "calc(100% + 4px)",
+            left: "50%",
+            transform: "translateX(-50%)",
+            color: "var(--color-text)",
+            backgroundColor: "var(--color-surface)",
+            border: "1px solid var(--color-destructive)",
+            lineHeight: "var(--text-label--line-height)",
+          }}
+        >
+          {notice.text}
+        </p>
+      )}
       <div className="flex flex-row items-center gap-[length:var(--space-sm)]">
         <p
           data-testid="turn-indicator"
           data-your-turn={String(isYourTurn)}
+          data-sending={String(sending)}
           className={
             isYourTurn
               ? "rounded px-[length:var(--space-sm)] text-[length:var(--text-label)] font-semibold"
@@ -260,12 +303,23 @@ export function OwnHand({
                   backgroundColor: "var(--color-turn)",
                   color: "var(--color-bg)",
                   lineHeight: "var(--text-label--line-height)",
+                  opacity: sending ? 0.55 : 1,
+                  transition: "opacity 150ms ease-out",
                 }
               : { color: "var(--color-text-muted)", lineHeight: "var(--text-body--line-height)" }
           }
         >
           {turnText}
         </p>
+        {sending && (
+          <span
+            data-testid="sending-label"
+            className="text-[length:var(--text-label)] font-semibold"
+            style={{ color: "var(--color-text-muted)", lineHeight: "var(--text-label--line-height)" }}
+          >
+            {SENDING_LABEL}
+          </span>
+        )}
         <span
           className="text-[length:var(--text-label)] font-semibold"
           style={{ color: "var(--color-text-muted)", lineHeight: "var(--text-label--line-height)" }}
@@ -311,6 +365,9 @@ export function OwnHand({
               accumulateHints={accumulateHints}
               tileColor={tileColor}
               shiftOffsetPx={shiftOffsets[card.id] ?? 0}
+              sending={sendingCardId === card.id}
+              sendingOffset={sendingCardId === card.id ? sendingOffset : null}
+              returning={returningCardId === card.id}
             />
           </div>
         ))}
