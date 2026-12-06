@@ -1,8 +1,29 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { Rank, Suit } from "@games/rules";
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { Clue, Rank, Suit } from "@games/rules";
+import { cardCountLabel, clueValueLabel } from "../../lib/hanabi-action-log";
 import { SUIT_VISUALS } from "../../lib/suit-visuals";
+
+/**
+ * Panel round 1 (casual #3.4, veteran other #2): the clue touch preview.
+ * While a popover choice is hovered or focused, every card in that
+ * teammate's hand the clue would touch gets a dashed outline in the clue's
+ * colour (TeammateCard reads this). `HanabiBoard` owns the one value; a
+ * board without a provider (render tests) simply shows no preview.
+ */
+export interface CluePreview {
+  cardIds: ReadonlySet<string>;
+  /** A CSS colour (a `var(--color-*)` token) for the outline. */
+  color: string;
+}
+
+export interface CluePreviewApi {
+  preview: CluePreview | null;
+  setPreview: (preview: CluePreview | null) => void;
+}
+
+export const CluePreviewContext = createContext<CluePreviewApi | null>(null);
 
 export interface CluePopoverProps {
   suit: Suit;
@@ -32,6 +53,34 @@ export interface CluePopoverProps {
   colorRow: readonly Suit[] | null;
   onGiveColor: (value: Suit) => void;
   onGiveRank: () => void;
+  /** Panel round 1: how many of the target's cards a clue would touch,
+   * shown on each choice ("Red (2 cards)", "3s (1 card)"). Omitted means
+   * no count is shown (pre-existing callers). */
+  touchCountFor?: (clue: Clue) => number;
+  /** The teammate's display name, used in each choice's tooltip. */
+  targetLabel?: string;
+  /** Fired with a choice's clue while it is hovered/focused, and with
+   * null when it no longer is (and when the popover closes). */
+  onPreview?: (clue: Clue | null) => void;
+}
+
+function ChoiceLabel({ label, count, compact }: { label: string; count: number | null; compact: boolean }): ReactNode {
+  return (
+    <>
+      <span data-clue-label="">{label}</span>
+      {count !== null && (
+        <span data-testid="clue-touch-count" className="font-normal">
+          {compact ? ` (${count})` : ` (${cardCountLabel(count)})`}
+        </span>
+      )}
+    </>
+  );
+}
+
+function choiceTitle(clue: Clue, targetLabel: string | undefined, count: number | null): string {
+  const who = targetLabel ?? "them";
+  const touched = count === null ? "" : ` (touches ${cardCountLabel(count)})`;
+  return `Tell ${who} which of their cards are ${clueValueLabel(clue)}${touched}`;
 }
 
 type Align = "center" | "start" | "end";
@@ -66,6 +115,14 @@ type Align = "center" | "start" | "end";
  *
  * The bold NUMBER button stays below, unchanged, in every shape.
  *
+ * Panel round 1 (casual #3.4): each choice now says what it does and how
+ * many cards it touches — "Red (2 cards)", "3s (1 card)", or "Red (2)" in
+ * the compact rainbow row — with a tooltip naming the teammate, and
+ * reports hover/focus through `onPreview` for the touch preview. The
+ * accessible names ("Give a Red clue") are unchanged; the clue's raw value
+ * rides on `data-clue-value` for tests. Still no disabled-reason text
+ * (UAT gap 15).
+ *
  * Row mode only: a `useLayoutEffect` measures the popover's own rendered
  * position against the viewport and flips its horizontal anchor (center ->
  * start/end) so the wider row never clips outside the viewport near a hand
@@ -87,20 +144,49 @@ export function CluePopover({
   colorRow,
   onGiveColor,
   onGiveRank,
+  touchCountFor,
+  targetLabel,
+  onPreview,
 }: CluePopoverProps) {
   const suitVisual = SUIT_VISUALS[suit];
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [align, setAlign] = useState<Align>("center");
 
+  // Closing the popover (send, Escape, outside click, another tile) must
+  // also end any preview it started — the choice under the pointer never
+  // gets a mouseleave once it is unmounted.
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
+  useEffect(() => () => onPreviewRef.current?.(null), []);
+
+  const countFor = (clue: Clue): number | null => (touchCountFor ? touchCountFor(clue) : null);
+  const previewHandlers = (clue: Clue) =>
+    onPreview
+      ? {
+          onMouseEnter: () => onPreview(clue),
+          onFocus: () => onPreview(clue),
+          onMouseLeave: () => onPreview(null),
+          onBlur: () => onPreview(null),
+        }
+      : {};
+  const rankClue: Clue = { type: "rank", value: rank };
+
   useLayoutEffect(() => {
     if (colorRow === null) return;
     const el = rootRef.current;
     if (el === null) return;
-    const rect = el.getBoundingClientRect();
+    const anchor = el.offsetParent ?? el.parentElement;
+    if (anchor === null) return;
+    // Measure where the popover would sit if centred, not where it sits now:
+    // judging the current position flips start/center on every re-render
+    // (a hover preview re-renders), moving the buttons under the pointer.
+    const anchorRect = anchor.getBoundingClientRect();
+    const width = el.getBoundingClientRect().width;
+    const centredLeft = anchorRect.left + anchorRect.width / 2 - width / 2;
     const viewportWidth = document.documentElement.clientWidth;
-    if (rect.left < 0) {
+    if (centredLeft < 0) {
       setAlign("start");
-    } else if (rect.right > viewportWidth) {
+    } else if (centredLeft + width > viewportWidth) {
       setAlign("end");
     } else {
       setAlign("center");
@@ -137,31 +223,38 @@ export function CluePopover({
             type="button"
             role="menuitem"
             data-testid="tile-clue-color"
+            data-clue-value={suit}
             aria-label={`Give a ${suitVisual.label} clue`}
+            title={choiceTitle({ type: "color", value: suit }, targetLabel, countFor({ type: "color", value: suit }))}
             disabled={colorDisabled}
             onClick={() => onGiveColor(suit)}
-            className="cursor-pointer rounded px-[length:var(--space-xs)] py-[length:var(--space-xs)] text-[length:var(--text-label)] transition-colors hover:bg-[var(--color-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            {...previewHandlers({ type: "color", value: suit })}
+            className="cursor-pointer whitespace-nowrap rounded px-[length:var(--space-xs)] py-[length:var(--space-xs)] text-[length:var(--text-label)] transition-colors hover:bg-[var(--color-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             style={{ color: suitVisual.hueVar, lineHeight: "var(--text-label--line-height)" }}
           >
-            {suitVisual.label}
+            <ChoiceLabel label={suitVisual.label} count={countFor({ type: "color", value: suit })} compact={false} />
           </button>
         ) : (
           <div data-testid="clue-color-row" className="flex flex-row flex-nowrap gap-[length:var(--space-xs)]">
             {colorRow.map((value) => {
               const rowVisual = SUIT_VISUALS[value];
+              const rowClue: Clue = { type: "color", value };
               return (
                 <button
                   key={value}
                   type="button"
                   role="menuitem"
                   data-testid={`tile-clue-color-${value}`}
+                  data-clue-value={value}
                   aria-label={`Give a ${rowVisual.label} clue`}
+                  title={choiceTitle(rowClue, targetLabel, countFor(rowClue))}
                   disabled={colorDisabled}
                   onClick={() => onGiveColor(value)}
-                  className="cursor-pointer rounded px-[length:var(--space-xs)] py-[length:var(--space-xs)] text-[length:var(--text-label)] transition-colors hover:bg-[var(--color-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                  {...previewHandlers(rowClue)}
+                  className="cursor-pointer whitespace-nowrap rounded px-[length:var(--space-xs)] py-[length:var(--space-xs)] text-[length:var(--text-label)] transition-colors hover:bg-[var(--color-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                   style={{ color: rowVisual.hueVar, lineHeight: "var(--text-label--line-height)" }}
                 >
-                  {rowVisual.label}
+                  <ChoiceLabel label={rowVisual.label} count={countFor(rowClue)} compact />
                 </button>
               );
             })}
@@ -171,13 +264,16 @@ export function CluePopover({
         type="button"
         role="menuitem"
         data-testid="tile-clue-rank"
+        data-clue-value={String(rank)}
         aria-label={`Give a ${rank} clue`}
+        title={choiceTitle(rankClue, targetLabel, countFor(rankClue))}
         disabled={rankDisabled}
         onClick={onGiveRank}
-        className="cursor-pointer rounded px-[length:var(--space-xs)] py-[length:var(--space-xs)] text-[length:var(--text-label)] font-bold transition-colors hover:bg-[var(--color-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+        {...previewHandlers(rankClue)}
+        className="cursor-pointer whitespace-nowrap rounded px-[length:var(--space-xs)] py-[length:var(--space-xs)] text-[length:var(--text-label)] font-bold transition-colors hover:bg-[var(--color-bg)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
         style={{ color: "var(--color-text)", lineHeight: "var(--text-label--line-height)" }}
       >
-        {rank}
+        <ChoiceLabel label={clueValueLabel(rankClue)} count={countFor(rankClue)} compact={false} />
       </button>
     </div>
   );

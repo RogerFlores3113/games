@@ -16,8 +16,8 @@
 // below remains the single literal fallback/base token (used as the
 // gradient's final stop), so this module's shape/token contract is
 // unaffected; only SuitGlyph's fill decision changed.
-// D-09: rank is shown as burst COUNT (burstLayoutForRank) plus a small
-// corner numeral (FireworkCard.tsx owns the numeral).
+// D-09: rank is shown as burst COUNT (burstLayoutForRank) only; the corner
+// numeral was removed by the owner (06.1-07).
 // D-10: CARD_BACK_ART is a single neutral card-back motif, identical for
 // every card, carrying zero suit/rank identity.
 // D-11: all art is hand-authored inline SVG path data, coloured only via
@@ -200,6 +200,52 @@ export function suitVisual(suit: Suit): SuitVisual {
 }
 
 /**
+ * Art v2 (owner, 2026-12-05: "So you didnt use pixellab for the art of the
+ * tiles"): the default card-FACE burst is now a PixelLab-made pixel-art
+ * sprite per suit, one image per burst position (rank = number of sprites,
+ * D-09 unchanged). Each sprite keeps its suit's D-08 silhouette idea, so
+ * the seven stay distinct with colour ignored: red a compact 12-spike star,
+ * yellow a scalloped round dahlia, green a thick hollow ring, blue a 4-long
+ * 4-short cross star, white a sparse 6-ray sparkle, rainbow a dense
+ * multicolour ray disc (still "actually rainbow", 06.1-07), black a silver
+ * ring with a crown of sparks (silver-ish, never literal dark). The SVG
+ * silhouettes above stay as the fallback when an image fails to load, and
+ * as the suit glyph everywhere else (headers, clue chips, popovers).
+ *
+ * Each PNG is cropped to a square centred on its art (1px transparent
+ * margin), so `nativePx` is its real width/height. Paths are static
+ * literals (no interpolation) so a test can check every file exists.
+ */
+export interface BurstSprite {
+  src: string;
+  nativePx: number;
+}
+
+export const BURST_SPRITES: Readonly<Record<Suit, BurstSprite>> = {
+  red: { src: "/hanabi/bursts/red.png", nativePx: 28 },
+  yellow: { src: "/hanabi/bursts/yellow.png", nativePx: 34 },
+  green: { src: "/hanabi/bursts/green.png", nativePx: 34 },
+  blue: { src: "/hanabi/bursts/blue.png", nativePx: 34 },
+  white: { src: "/hanabi/bursts/white.png", nativePx: 31 },
+  rainbow: { src: "/hanabi/bursts/rainbow.png", nativePx: 32 },
+  black: { src: "/hanabi/bursts/black.png", nativePx: 34 },
+};
+
+export function burstSpriteFor(suit: Suit): BurstSprite {
+  return BURST_SPRITES[suit];
+}
+
+/**
+ * How a sprite drawn `renderedPx` wide should be resampled. Enlarged, it
+ * keeps hard pixel edges (`pixelated`); shrunk below its own size (the
+ * ~11px corner bursts on a 33px discard tile), nearest-neighbour would drop
+ * whole rays, so the browser's smooth downscale keeps the silhouette.
+ */
+export function burstImageRenderingFor(renderedPx: number, nativePx: number): "pixelated" | "auto" {
+  return renderedPx >= nativePx ? "pixelated" : "auto";
+}
+
+/**
  * D-09: box-game-style burst arrangements per rank, in unit (0..1) card
  * coordinates — callers scale/position against their own card box.
  */
@@ -237,6 +283,43 @@ export function burstLayoutForRank(rank: 1 | 2 | 3 | 4 | 5): readonly BurstPlace
   return BURST_LAYOUTS[rank];
 }
 
+/** A circle, in a card's own pixel coordinates, that an overlay must not
+ * cover. */
+export interface KeepClearDisc {
+  cx: number;
+  cy: number;
+  r: number;
+}
+
+/** The farthest any suit's silhouette reaches from its glyph's centre, as
+ * a fraction of half the glyph box (rainbow's rays reach 11.5 of the 24-unit
+ * viewBox's 12). Every burst fits inside a disc of this radius. */
+export const BURST_REACH_FRACTION = 11.5 / 12;
+
+/**
+ * Panel round 2 (visual #1): the discs a face-up card's rank bursts occupy
+ * on a `width` x `height` face, using exactly FireworkCardFace's placement
+ * maths (`minDimension * scale` burst boxes centred on the layout points).
+ * Burst count is the card's ONLY rank signal (owner, 06.1-07: no numerals),
+ * so an overlay drawn on a face-up card (the clue glyph chip) keeps out of
+ * these discs. Only ever computed for a card whose face the viewer can see.
+ */
+export function burstKeepClearFor(
+  rank: 1 | 2 | 3 | 4 | 5,
+  width: number,
+  height: number,
+  /** Added to both coordinates, for an overlay whose origin is not the
+   * face's own (e.g. one inset by a tile border). */
+  offset = 0,
+): KeepClearDisc[] {
+  const minDimension = Math.min(width, height);
+  return BURST_LAYOUTS[rank].map((placement) => ({
+    cx: placement.cx * width + offset,
+    cy: placement.cy * height + offset,
+    r: ((minDimension * placement.scale) / 2) * BURST_REACH_FRACTION,
+  }));
+}
+
 /**
  * D-10: single neutral card-back motif, identical for every own-hand card
  * regardless of true identity — zero suit/rank signal. Coloured exclusively
@@ -270,6 +353,14 @@ export function burstLayoutForRank(rank: 1 | 2 | 3 | 4 | 5): readonly BurstPlace
  * frame reads as evenly inset on all four sides at every render size (own
  * hand, deck counter) instead of a fixed-pixel inset that only happened to
  * look even at one specific aspect ratio.
+ *
+ * Contrast (2026-12 polish pass, visual/accessibility review): both frame
+ * lines used to be `--color-border` on `--color-bg`, about 1.4:1, so the
+ * frame was effectively invisible and every hidden card read as a blank dark
+ * box. They are now `--color-text-muted` at partial opacity: the outer edge
+ * at 0.7 (about 3.5:1 on `--color-bg`, above the 3:1 non-text UI bar) and
+ * the inner mat line at 0.45 (about 2:1), so the mat still reads as the
+ * quieter of the two. Shape, square corners and empty interior unchanged.
  */
 export const CARD_BACK_ART: CardBackArt = {
   viewBox: "0 0 100 100",
@@ -279,16 +370,16 @@ export const CARD_BACK_ART: CardBackArt = {
     // from every edge.
     {
       d: "M0 0H100V100H0Z M2 2H98V98H2Z",
-      fillVar: "var(--color-border)",
-      opacity: 1,
+      fillVar: "var(--color-text-muted)",
+      opacity: 0.7,
       fillRule: "evenodd",
     },
     // Inset inner outline, evenly inset from the outer edge on all sides —
     // the "picture frame" mat line, with nothing drawn inside it.
     {
       d: "M14 14H86V86H14Z M18 18H82V82H18Z",
-      fillVar: "var(--color-border)",
-      opacity: 1,
+      fillVar: "var(--color-text-muted)",
+      opacity: 0.45,
       fillRule: "evenodd",
     },
   ],

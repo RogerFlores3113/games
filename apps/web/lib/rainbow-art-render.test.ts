@@ -1,8 +1,11 @@
-// UI-07/D-11: rainbow's identity rests on two channels — a unique glyph
-// silhouette (proven in suit-visuals.test.ts) and a resolvable multicolour
-// gradient fill. This file proves the gradient channel renders at every real
-// call site a rainbow face appears: teammate tile, played-stack slot,
-// compact discard and the discard overlay. Mirrors the existing
+// UI-07/D-11: rainbow's identity rests on two channels — a unique burst
+// silhouette and a multicolour fill. Art v2 (owner, 2026-12-05): on card
+// faces both now live in the PixelLab rainbow sprite (silhouette and colours
+// pinned in burst-sprites.test.ts; the vector gradient remains as the
+// fallback, pinned in firework-card-render.test.ts). This file proves the
+// sprite is drawn, once per rank burst, at every real call site a rainbow
+// face appears: teammate tile, played-stack slot, compact discard and the
+// discard overlay. Mirrors the existing
 // *-render.test.ts files' renderToStaticMarkup + string-assertion pattern —
 // fixtures are copied locally, never imported across test files.
 import { createElement } from "react";
@@ -54,22 +57,18 @@ const UNCLUED: HanabiCardView["facts"] = {
 const RAINBOW_CARD: HanabiCardView = { id: "rb1", hidden: false, suit: "rainbow", rank: 3, facts: UNCLUED };
 const RED_CARD: HanabiCardView = { id: "rd1", hidden: false, suit: "red", rank: 3, facts: UNCLUED };
 
-/** Extracts every `url(#ID)` reference and every `<linearGradient id="ID"`
- * definition in `markup`, and asserts at least one reference exists and
- * every referenced id resolves to a definition in the SAME markup — a
- * gradient fill that isn't just present in source but actually resolvable
- * in the rendered DOM. */
-function assertResolvableGradient(markup: string): void {
-  const refs = [...markup.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]!);
-  expect(refs.length).toBeGreaterThan(0);
-  const defined = new Set([...markup.matchAll(/<linearGradient id="([^"]+)"/g)].map((m) => m[1]!));
-  for (const ref of refs) {
-    expect(defined.has(ref)).toBe(true);
-  }
+const RAINBOW_SPRITE = '<img src="/hanabi/bursts/rainbow.png"';
+
+/** Art v2 (owner, 2026-12-05): a rainbow face's bursts are the PixelLab
+ * rainbow sprite, whose pixels are multicoloured (pinned in
+ * burst-sprites.test.ts). Asserts the sprite is drawn exactly `count`
+ * times (one per rank burst). */
+function assertRainbowSprite(markup: string, count: number): void {
+  expect(markup.split(RAINBOW_SPRITE).length - 1).toBe(count);
 }
 
 describe("rainbow-art-render (UI-07/D-11)", () => {
-  it("teammate tile: TeammateHand renders a resolvable gradient for a rainbow card", () => {
+  it("teammate tile: TeammateHand draws the rainbow sprite for a rainbow card", () => {
     const markup = renderToStaticMarkup(
       createElement(TeammateHand, {
         hand: { seatId: "seat-2", cards: [RAINBOW_CARD] },
@@ -86,10 +85,10 @@ describe("rainbow-art-render (UI-07/D-11)", () => {
       }),
     );
     expect(markup).toContain('data-testid="other-hand-card-rb1"');
-    assertResolvableGradient(markup);
+    assertRainbowSprite(markup, 3);
   });
 
-  it("teammate tile control: a red card renders no url(# gradient reference", () => {
+  it("teammate tile control: a red card renders no rainbow sprite", () => {
     const markup = renderToStaticMarkup(
       createElement(TeammateHand, {
         hand: { seatId: "seat-2", cards: [RED_CARD] },
@@ -105,58 +104,62 @@ describe("rainbow-art-render (UI-07/D-11)", () => {
         onGiveClue: () => {},
       }),
     );
+    expect(markup).not.toContain(RAINBOW_SPRITE);
     expect(markup).not.toContain("url(#");
   });
 
-  it("played-stack slot: PlayedStack renders a resolvable gradient for a rainbow suit column", () => {
+  it("played-stack slot: PlayedStack draws the rainbow sprite for a rainbow suit column", () => {
     const markup = renderToStaticMarkup(
       createElement(PlayedStack, { stack: { suit: "rainbow", playedRanks: [1, 2] }, nextRank: 3 }),
     );
-    assertResolvableGradient(markup);
+    assertRainbowSprite(markup, 3);
   });
 
-  it("played-stack slot control: a red suit column renders no url(# gradient reference", () => {
+  it("played-stack slot control: a red suit column renders no rainbow sprite", () => {
     const markup = renderToStaticMarkup(
       createElement(PlayedStack, { stack: { suit: "red", playedRanks: [1, 2] }, nextRank: 3 }),
     );
+    expect(markup).not.toContain(RAINBOW_SPRITE);
     expect(markup).not.toContain("url(#");
   });
 
-  it("compact discard: Table renders a resolvable gradient for a rainbow card in the discard pile", () => {
+  it("compact discard: Table draws the rainbow sprite for a rainbow card in the discard pile", () => {
     const game = baseView({
       discard: [{ id: "disc-rb", suit: "rainbow", rank: 4 }],
       discardOrder: ["disc-rb"],
     });
     const markup = renderToStaticMarkup(createElement(Table, { game, dropStatus: null }));
     expect(markup).toContain('data-testid="discard-tile-disc-rb"');
-    assertResolvableGradient(markup);
+    assertRainbowSprite(markup, 4);
   });
 
-  it("compact discard control: Table renders no url(# gradient reference for a red card in the discard pile", () => {
+  it("compact discard control: Table renders no rainbow sprite for a red card in the discard pile", () => {
     const game = baseView({
       discard: [{ id: "disc-rd", suit: "red", rank: 4 }],
       discardOrder: ["disc-rd"],
     });
     const markup = renderToStaticMarkup(createElement(Table, { game, dropStatus: null }));
     expect(markup).toContain('data-testid="discard-tile-disc-rd"');
+    expect(markup).not.toContain(RAINBOW_SPRITE);
     expect(markup).not.toContain("url(#");
   });
 
-  it("discard overlay: DiscardOverlay renders a resolvable gradient for a rainbow card", () => {
+  it("discard overlay: DiscardOverlay draws the rainbow sprite for a rainbow card", () => {
     const discard: HanabiView["discard"] = [{ id: "ov-rb", suit: "rainbow", rank: 5 }];
     const markup = renderToStaticMarkup(
       createElement(DiscardOverlay, { discard, variant: "rainbow", onClose: () => {} }),
     );
     expect(markup).toContain('data-testid="discard-overlay-card"');
-    assertResolvableGradient(markup);
+    assertRainbowSprite(markup, 5);
   });
 
-  it("discard overlay control: a red card renders no url(# gradient reference", () => {
+  it("discard overlay control: a red card renders no rainbow sprite", () => {
     const discard: HanabiView["discard"] = [{ id: "ov-rd", suit: "red", rank: 5 }];
     const markup = renderToStaticMarkup(
       createElement(DiscardOverlay, { discard, variant: "rainbow", onClose: () => {} }),
     );
     expect(markup).toContain('data-testid="discard-overlay-card"');
+    expect(markup).not.toContain(RAINBOW_SPRITE);
     expect(markup).not.toContain("url(#");
   });
 });

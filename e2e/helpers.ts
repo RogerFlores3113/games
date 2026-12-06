@@ -347,6 +347,31 @@ export async function dragLocatorTo(page: Page, source: Locator, target: Locator
  * resulting game state (turn indicator, deck count, hand contents) rather
  * than a button's enabled/disabled attribute, which no longer exists.
  */
+/**
+ * Waits until this page's Hanabi board is really connected: the board's
+ * `data-reconnecting` mirrors the RAW reconnecting flag. The banner (and the
+ * own seat's Disconnected label) wait 400ms before showing, so "no banner"
+ * alone does not mean the board will accept input yet.
+ */
+export async function expectBoardConnected(page: Page, timeout?: number): Promise<void> {
+  await expect(page.getByTestId("hanabi-board")).toHaveAttribute(
+    "data-reconnecting",
+    "false",
+    timeout !== undefined ? { timeout } : undefined,
+  );
+}
+
+/**
+ * Clicks a tile the way a stray click would reach it, without Playwright's
+ * actionability wait: an overlay (the end screen's scrim, the reconnecting
+ * banner) may sit over the tile's centre, and a real click would hang until
+ * the test timeout. The DOM click still reaches the tile's own handler, so a
+ * spec can assert that the handler itself refuses (e.g. no clue popover).
+ */
+export async function clickTileDirectly(tile: Locator): Promise<void> {
+  await tile.dispatchEvent("click");
+}
+
 export async function playOwnHandSlot(page: Page, slotNumber: number): Promise<void> {
   const slot = page.getByTestId(`own-hand-slot-${slotNumber}`);
   await slot.focus();
@@ -419,6 +444,15 @@ export async function playUntilGameEnds(
 
     const hostText = ((await hostPage.getByTestId("turn-indicator").textContent()) ?? "").trim();
     const activePlayer = hostText === "Your turn" ? hostPage : otherPage;
+
+    // A key press while the board is reconnecting is dropped (D-06), and
+    // the poll below would then time out: wait for the raw flag first.
+    try {
+      await expectBoardConnected(activePlayer);
+    } catch {
+      if (await endOverlayVisible()) return;
+      continue;
+    }
 
     // HAND-02: playing slot 1 via the keyboard fallback (P) replaces the
     // deleted own-hand-slot-1.click() + play-button.click() pair. Play is

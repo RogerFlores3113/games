@@ -23,7 +23,24 @@ export interface BoardProps {
   onRestartLobby?: () => void;
   /** Votes to kick a disconnected seat out of play (`kick: false` takes it back). */
   onKickVote?: (targetSeatId: string, kick: boolean) => void;
+  /** The reconnecting banner's "Try now" (`useRoomSocket`'s `retryNow`).
+   * Always passed; a board that doesn't render the button ignores it. */
+  onRetryConnection?: () => void;
 }
+
+/** Per-game connection behaviour, all opt-in (see `UseRoomSocketOptions`).
+ * A game with no entry keeps partysocket's defaults exactly. */
+export interface ConnectionProfile {
+  /** Longest wait between reconnect attempts, instead of partysocket's 30s. */
+  reconnectCapMs?: number;
+  /** In play (not the lobby), re-confirm a socket that sat open through a
+   * sleep before letting the player act on its view. */
+  verifyOnResume?: boolean;
+}
+
+export const CONNECTION_PROFILES: Readonly<Partial<Record<GameId, ConnectionProfile>>> = {
+  hanabi: { reconnectCapMs: 8000, verifyOnResume: true },
+};
 
 // `Record<GameId, …>` (not `Partial`) makes a future GameId with no
 // registered board a compile error — every production game must bring a

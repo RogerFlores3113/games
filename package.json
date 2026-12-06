@@ -7,6 +7,9 @@
     "packages/*"
   ],
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:worker": "npm run dev --workspace apps/worker",
+    "dev:web": "npm run dev --workspace apps/web",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "tour:expedition": "EXPEDITION_TOUR=1 playwright test e2e/expedition-tour.spec.ts",

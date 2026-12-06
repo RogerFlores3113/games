@@ -10,7 +10,8 @@ import {
   saveSnapshot,
   type DevSnapshot,
 } from "../../lib/dev/dev-snapshots";
-import { readBotsPlay, takeSoloStart, writeBotsPlay } from "../../lib/dev/dev-solo";
+import { readBotsPlay, soloSeats, takeSoloStart, writeBotsPlay } from "../../lib/dev/dev-solo";
+import { configToApply, readPendingConfig } from "../../lib/pending-room";
 import { withSeatLabels } from "../../lib/dev/seat-labels";
 import {
   DevShortcutControls,
@@ -22,6 +23,7 @@ import {
 } from "./DevShortcutControls";
 import { DevToolbar } from "./DevToolbar";
 import { DevPickMenu } from "./DevPickMenu";
+import { DevSeatTabs } from "./DevSeatTabs";
 
 export interface DevPanelProps {
   view: RoomView;
@@ -30,6 +32,12 @@ export interface DevPanelProps {
 }
 
 const AUTOPLAY_DEFAULT_STEPS = 500;
+
+/** What autoplay's milestone stop waits for, in each game's words. */
+const MILESTONE_LABEL: Readonly<Record<string, string>> = { expedition: "End of camp", hanabi: "Final round or end" };
+
+/** Games whose rooms offer seat tabs (several seats from one browser). */
+const SEAT_TAB_GAMES: ReadonlySet<string> = new Set(["hanabi"]);
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -83,7 +91,7 @@ export function DevPanel({ view, send, disabled }: DevPanelProps) {
   }
 
   function fillAndStart() {
-    for (let seats = view.seats.length; seats < view.limits.min; seats++) sendDev({ kind: "add-bot" });
+    for (let seats = view.seats.length; seats < soloSeats(view.code, view.limits); seats++) sendDev({ kind: "add-bot" });
     send({ type: "start_game" });
   }
 
@@ -118,6 +126,10 @@ export function DevPanel({ view, send, disabled }: DevPanelProps) {
 
   useEffect(() => {
     if (disabled || view.status !== "lobby" || view.youSeatId !== view.hostSeatId) return;
+    // The room page applies the start form's settings (a Hanabi variant)
+    // after this effect; starting first would lock the default in. The
+    // view that answers that set_config runs this again.
+    if (configToApply(view, readPendingConfig(view.code)) !== null) return;
     if (takeSoloStart(view.code)) fillAndStart();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, disabled]);
@@ -211,6 +223,7 @@ export function DevPanel({ view, send, disabled }: DevPanelProps) {
         onBotsPlay={setBotsAuto}
         result={devResult}
         inControl={inControl}
+        seatTabs={SEAT_TAB_GAMES.has(view.gameId) ? <DevSeatTabs view={view} compact /> : undefined}
       />
       {picked !== null && (
         <DevPickMenu
@@ -243,6 +256,18 @@ export function DevPanel({ view, send, disabled }: DevPanelProps) {
             {devResult?.message ?? "Dev panel ready."}
             {devState?.milestone ? ` (${devState.milestone})` : ""}
           </p>
+
+          {SEAT_TAB_GAMES.has(view.gameId) && (
+            <Section title="Seat tabs">
+              <p className="text-[var(--color-text-muted)]">
+                Each tab opened with ?seat=N is its own player. In the lobby, open one per extra seat; then switch between
+                the seats this browser holds.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <DevSeatTabs view={view} />
+              </div>
+            </Section>
+          )}
 
           {view.status === "lobby" && (
             <Section title="Lobby">
@@ -277,7 +302,7 @@ export function DevPanel({ view, send, disabled }: DevPanelProps) {
                 onChange={(e) => setStopAtMilestone(e.target.value === "milestone")}
               >
                 <option value="decision">My decision</option>
-                <option value="milestone">End of camp</option>
+                <option value="milestone">{MILESTONE_LABEL[view.gameId] ?? "Next milestone"}</option>
               </select>
               <input
                 data-testid="dev-autoplay-steps"

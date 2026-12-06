@@ -1,6 +1,12 @@
+import { PixelTokenSprite, TOKEN_FALLBACK_INSET_PX } from "./PixelTokenSprite";
+
 export interface FuseTokenArtProps {
   size: number;
 }
+
+/** PixelLab-made pixel token (2026-12-05, owner: "So you didnt use pixellab
+ * for the art of the tiles"). Credited in public/hanabi/CREDITS.md. */
+export const FUSE_TOKEN_SPRITE_SRC = "/hanabi/tokens/fuse-token-27.png";
 
 /**
  * D-18/D-20/BOARD-02: a fuse token's art — the owner's literal description
@@ -8,7 +14,7 @@ export interface FuseTokenArtProps {
  * the clue disc) with a centered yellow explosion (`--color-suit-yellow`)
  * and an orange-red rim stroke (`--color-token-fuse-rim`, since neither
  * existing token matches "orange-red"). Inline SVG in the `suit-visuals.ts`
- * style (D-20) — never an image asset.
+ * style (D-20) — never an image asset (until 2026-12-05: see below).
  *
  * Silhouette note: every `SUIT_VISUALS` entry (suit-visuals.ts) uses a
  * spike count of 6, 8 (or 8+8 for Black's double ring), 10, 12, 16 or 20
@@ -16,6 +22,15 @@ export interface FuseTokenArtProps {
  * uses a 9-spike silhouette with a three-value outer-radius cycle so it can
  * never read as one of the seven suit bursts — it is board furniture, not a
  * suit.
+ *
+ * 2026-12-05 (owner asked for PixelLab art on the board): the visible
+ * art is now a PixelLab pixel token (black disc, orange-red rim, yellow
+ * explosion with a white-hot core, the same owner spec), drawn by
+ * `PixelTokenSprite` over the SVG below. Its explosion has eight rays, but
+ * it sits inside a rimmed coin in the token column, never on a card face,
+ * so it does not read as a suit burst. The 9-spike SVG stays underneath,
+ * inset so the opaque pixel disc covers it fully, purely as the fallback if
+ * the PNG fails to load.
  *
  * `aria-hidden`/`focusable="false"`: the accessible fact this token
  * contributes is the remaining COUNT, rendered as text by `TokenColumn`
@@ -49,6 +64,15 @@ function explosionPath(): string {
 const EXPLOSION_PATH = explosionPath();
 
 export function FuseTokenArt({ size }: FuseTokenArtProps) {
+  return (
+    <PixelTokenSprite size={size} src={FUSE_TOKEN_SPRITE_SRC}>
+      <FuseTokenVector size={size - TOKEN_FALLBACK_INSET_PX * 2} />
+    </PixelTokenSprite>
+  );
+}
+
+/** The original vector fuse token: the image-failure fallback. */
+export function FuseTokenVector({ size }: FuseTokenArtProps) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} focusable="false" aria-hidden="true">
       <circle

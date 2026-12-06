@@ -1,8 +1,8 @@
 import type { ComponentType } from "react";
 import { GameIdSchema, type GameId } from "@games/schema";
 import { HanabiCreateSettings } from "./hanabi/HanabiCreateSettings";
-import { ClassicStart } from "./start/ClassicStart";
 import { ExpeditionStart } from "./start/ExpeditionStart";
+import { FestivalStart } from "./start/FestivalStart";
 import type { CreateSettingsProps, StartScreenProps } from "./start/start-screen";
 import { festiveFont, pixelFont } from "./fonts";
 
@@ -36,7 +36,10 @@ export const GAME_CATALOG: Readonly<Record<GameId, GameCatalogEntry>> = {
     art: "/backgrounds/hanabi-fireworks-pixel.png",
     titleClassName: festiveFont.className,
     tone: "festival",
-    Start: ClassicStart,
+    // The dark fireworks-night start page (2026-12 polish pass), matching
+    // the lobby and table it leads into. ClassicStart stays available for
+    // a future game without a themed start page of its own.
+    Start: FestivalStart,
     CreateSettings: HanabiCreateSettings,
   },
   expedition: {

@@ -84,6 +84,9 @@ test.describe("host room controls: delete room and restart lobby", () => {
     // Non-host sees the ordinary end screen with no restart control.
     await expect(guestPage.getByTestId("restart-lobby-button")).toHaveCount(0);
     await expect(guestPage.getByTestId("new-game-link")).toBeVisible();
+    // ...and is told the host restarts it, instead of being steered out.
+    await expect(guestPage.getByTestId("end-waiting-for-host")).toBeVisible();
+    await expect(hostPage.getByTestId("end-waiting-for-host")).toHaveCount(0);
 
     // Host restarts; both pages follow back to the lobby automatically.
     await hostPage.getByTestId("restart-lobby-button").click();

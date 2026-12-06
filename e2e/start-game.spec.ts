@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
+  clickTileDirectly,
   createRoom,
   discardOwnHandSlot,
+  expectBoardConnected,
   expectSeatCount,
   giveAnyLegalClue,
   giveAnyLegalClueToAnyTeammate,
@@ -322,8 +324,12 @@ test.describe("start game (ROOM-06 + D-10 + D-13 + D-02/D-03 Hanabi board)", () 
         // WR-02: the turn indicator never names a turn after the game ended.
         await expect(page.getByTestId("turn-indicator")).toHaveText("Game over");
 
-        const scoreRegex = new RegExp(`^Final score: (\\d+) / ${maxScore} — .+$`);
+        // 2026-12 polish: the score is the headline ("N / max", with an
+        // sr-only "Final score: " prefix) and the band moved to its own
+        // verdict line.
+        const scoreRegex = new RegExp(`^Final score: (\\d+) / ${maxScore}$`);
         await expect(page.getByTestId("final-score")).toHaveText(scoreRegex);
+        await expect(page.getByTestId("final-verdict")).toHaveText(/^\S.+/);
         const finalScoreText = (await page.getByTestId("final-score").textContent()) ?? "";
         const match = finalScoreText.match(scoreRegex);
         expect(match, `could not parse final score from "${finalScoreText}"`).not.toBeNull();
@@ -347,10 +353,13 @@ test.describe("start game (ROOM-06 + D-10 + D-13 + D-02/D-03 Hanabi board)", () 
         await expect(page.getByTestId("own-hand-slot-1")).toBeDisabled();
         // UAT gap 16: the deleted CluePicker's persistent give-clue-button is
         // gone — an ended game's illegality now shows as the quick-clue
-        // popover simply not opening at all on a tile click.
+        // popover simply not opening at all on a tile click. The end
+        // overlay's scrim now sits above the tiles (BOARD_LAYER.overlay), so
+        // a real click would land on the scrim and hang: the click is sent
+        // to the tile itself, which must still refuse to open a popover.
         const teammateTile = page.locator('[data-testid^="other-hand-card-"]').first();
         if ((await teammateTile.count()) > 0) {
-          await teammateTile.click();
+          await clickTileDirectly(teammateTile);
           await expect(page.getByTestId("tile-clue-popover")).toHaveCount(0);
         }
         await expect(page.getByTestId("tableau")).toBeVisible();
@@ -925,7 +934,7 @@ test.describe("start game (ROOM-06 + D-10 + D-13 + D-02/D-03 Hanabi board)", () 
      * server is authoritative and rejects any action once the turn moves. */
     async function actWhenConnected(page: Page, attempt: () => Promise<boolean>): Promise<void> {
       for (let tries = 0; tries < 5; tries += 1) {
-        await expect(page.getByTestId("reconnecting-banner")).toHaveCount(0);
+        await expectBoardConnected(page);
         if (await attempt()) return;
         await page.keyboard.press("Escape"); // close any clue popover left open
       }
@@ -1055,7 +1064,7 @@ test.describe("start game (ROOM-06 + D-10 + D-13 + D-02/D-03 Hanabi board)", () 
       // Step 1 of the guaranteed advance: clue a real rank-1 card of a
       // currently-empty stack to the next player — tried until it succeeds.
       if (!guaranteedAdvanceDone && board.clueTokens > 0) {
-        await expect(active.getByTestId("reconnecting-banner")).toHaveCount(0);
+        await expectBoardConnected(active);
         const candidateId = await findPlayableCandidate(active, names[nextIdx], board.nextRankBySuit);
         if (candidateId !== null) {
           const card = active.getByTestId(`other-hand-card-${candidateId}`);

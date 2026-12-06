@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ClueTokenArt } from "../components/hanabi/ClueTokenArt";
-import { FuseTokenArt } from "../components/hanabi/FuseTokenArt";
+import { CLUE_TOKEN_SPRITE_SRC, ClueTokenArt } from "../components/hanabi/ClueTokenArt";
+import { FUSE_TOKEN_SPRITE_SRC, FuseTokenArt } from "../components/hanabi/FuseTokenArt";
+import { TOKEN_FALLBACK_INSET_PX } from "../components/hanabi/PixelTokenSprite";
 import { TokenColumn } from "../components/hanabi/TokenColumn";
 import { MAX_CLUE_TOKENS, MAX_FUSE_TOKENS } from "./layout-budget";
 
@@ -95,6 +96,26 @@ describe("token-render: FuseTokenArt", () => {
   });
 });
 
+describe("token-render: PixelLab sprites (2026-12-05)", () => {
+  it("each token draws its PixelLab PNG 1:1 and pixelated, over its vector token as the load fallback", () => {
+    for (const [Art, src] of [
+      [ClueTokenArt, CLUE_TOKEN_SPRITE_SRC],
+      [FuseTokenArt, FUSE_TOKEN_SPRITE_SRC],
+    ] as const) {
+      const markup = renderToStaticMarkup(createElement(Art, { size: 27 }));
+      expect(markup).toContain(`<img src="${src}" alt="" width="27" height="27" draggable="false"`);
+      expect(markup).toContain("image-rendering:pixelated");
+      // The fallback comes first in the DOM, so the sprite paints over it.
+      expect(markup.indexOf("<svg")).toBeLessThan(markup.indexOf("<img"));
+      expect(markup).toContain('<span aria-hidden="true" class="relative inline-block');
+    }
+  });
+
+  it("a lost fuse still flares with the same token art (the flare wraps FuseTokenArt)", () => {
+    expect(tokenColumnSource).toMatch(/className="anim-fuse-lost">\s*<FuseTokenArt size=\{TOKEN_DISC_PX\} \/>/);
+  });
+});
+
 describe("token-render: TokenColumn", () => {
   it("with 5 clue tokens remaining, exactly 5 clue-token artworks are in the markup", () => {
     const markup = renderToStaticMarkup(createElement(TokenColumn, { clueTokens: 5, fusesRemaining: 3 }));
@@ -161,10 +182,20 @@ describe("token-render: TokenColumn", () => {
     const markup = renderToStaticMarkup(
       createElement(TokenColumn, { clueTokens: MAX_CLUE_TOKENS, fusesRemaining: MAX_FUSE_TOKENS }),
     );
-    const widths = [...markup.matchAll(/<svg viewBox="0 0 24 24" width="([0-9.]+)"/g)].map((m) => Number(m[1]));
+    // 2026-12-05: the visible token is the PixelLab sprite, drawn 1:1 at
+    // TOKEN_DISC_PX; the vector token under it is only the load fallback,
+    // inset so the opaque pixel disc hides it.
+    const widths = [...markup.matchAll(/<img src="\/hanabi\/tokens\/[a-z-]+-27\.png" alt="" width="([0-9.]+)"/g)].map(
+      (m) => Number(m[1]),
+    );
     expect(widths.length).toBe(MAX_CLUE_TOKENS + MAX_FUSE_TOKENS);
     for (const w of widths) {
       expect(w).toBe(27);
+    }
+    const fallbackWidths = [...markup.matchAll(/<svg viewBox="0 0 24 24" width="([0-9.]+)"/g)].map((m) => Number(m[1]));
+    expect(fallbackWidths.length).toBe(MAX_CLUE_TOKENS + MAX_FUSE_TOKENS);
+    for (const w of fallbackWidths) {
+      expect(w).toBe(27 - TOKEN_FALLBACK_INSET_PX * 2);
     }
   });
 
@@ -186,6 +217,33 @@ describe("token-render: TokenColumn", () => {
     const markup = renderToStaticMarkup(createElement(TokenColumn, { clueTokens: 99, fusesRemaining: 99 }));
     expect(countOccurrences(markup, 'data-testid="clue-token"')).toBe(MAX_CLUE_TOKENS);
     expect(countOccurrences(markup, 'data-testid="fuse-token"')).toBe(MAX_FUSE_TOKENS);
+  });
+
+  it("panel round 1: the first render (refresh/reconnect) never flashes a lost fuse", () => {
+    const markup = renderToStaticMarkup(createElement(TokenColumn, { clueTokens: 8, fusesRemaining: 1 }));
+    expect(markup).not.toContain('data-testid="fuse-token-lost"');
+    expect(markup).not.toContain("anim-fuse-lost");
+  });
+
+  it("panel round 1: a lost fuse flares inside its own empty slot via .anim-fuse-lost, under its own testid", () => {
+    // Runtime-only (driven by a fuse-count drop after mount), so this pins
+    // the wiring in source: the flare sits inside the empty slot and never
+    // reuses the `fuse-token` testid that counts remaining fuses.
+    expect(tokenColumnSource).toContain('data-testid="fuse-token-lost" className="anim-fuse-lost"');
+    expect(tokenColumnSource).toContain("FUSE_LOST_FLASH_MS");
+    expect(tokenColumnSource).toContain("lostFuseSlots(");
+  });
+
+  it("panel round 2: a fuse lost during an outage never flares on the resync (baseline dropped while reconnecting)", () => {
+    // Effect-driven, so pinned in source: while `reconnecting` the baseline is
+    // nulled and the effect re-runs when the flag clears, re-taking the
+    // baseline from the resynced count instead of diffing against it.
+    expect(tokenColumnSource).toMatch(/if \(reconnecting\) \{\s*prevFusesRef\.current = null;\s*return;\s*\}/);
+    expect(tokenColumnSource).toContain("}, [fuseSlotsFilled, reconnecting]);");
+    const markup = renderToStaticMarkup(
+      createElement(TokenColumn, { clueTokens: 8, fusesRemaining: 1, reconnecting: true }),
+    );
+    expect(markup).not.toContain("anim-fuse-lost");
   });
 
   it("renders clue tokens and fuse tokens as two runs within one right-hand token area", () => {

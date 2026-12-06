@@ -9,34 +9,16 @@
 import type { AdapterError, GameAdapter, GameEndResult, Variant } from "../adapter";
 import { applyHanabiAction } from "./actions";
 import { checkHanabiGameEnd } from "./endgame";
-import { dealInitialHands } from "./deck";
+import { createHanabiState } from "./initial-state";
 import { toHanabiPlayerView } from "./projection";
-import { MAX_CLUE_TOKENS } from "./legality";
-import { variantConfig } from "./variant";
-import type { HanabiAction, HanabiState, StackEntry } from "./state";
+import { hanabiDevHooks } from "./dev/hooks";
+import type { HanabiAction, HanabiState } from "./state";
 
 export const hanabiGame: GameAdapter<HanabiState, HanabiAction, Variant, GameEndResult, AdapterError> = {
   id: "hanabi",
 
   createInitialState({ seatIds, config: variant, seed }): HanabiState {
-    const config = variantConfig(variant);
-    const { hands, deck } = dealInitialHands({ config, seatIds, seed });
-    const stacks: StackEntry[] = config.suits.map((suit) => ({ suit, playedRanks: [] }));
-
-    return {
-      variant,
-      seatIds: [...seatIds],
-      turnIndex: 0,
-      hands,
-      deck,
-      stacks,
-      discard: [],
-      discardOrder: [],
-      clueTokens: MAX_CLUE_TOKENS,
-      fuses: 0,
-      finalTurnsRemaining: null,
-      history: [],
-    };
+    return createHanabiState({ seatIds, variant, seed });
   },
 
   applyAction(state, actorSeatId, request) {
@@ -50,4 +32,9 @@ export const hanabiGame: GameAdapter<HanabiState, HanabiAction, Variant, GameEnd
   checkGameEnd(state) {
     return checkHanabiGameEnd(state);
   },
+
+  // Dev mode only: the room layer calls these only on a worker started with
+  // DEV_MODE (apps/worker/src/dev-mode.ts). They see the whole state, and
+  // their output goes only to the dev socket that asked (dev-room.ts).
+  dev: hanabiDevHooks,
 };

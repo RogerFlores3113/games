@@ -24,4 +24,18 @@ describe("dev-mode gate (worker half)", () => {
     expect(pkg.scripts.dev).toContain("--var DEV_MODE:1");
     expect(pkg.scripts.build).not.toContain("DEV_MODE");
   });
+
+  it("is turned on by the root `npm run dev` launcher only through the worker's dev script", () => {
+    const root = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url).pathname, "utf-8")) as {
+      scripts: Record<string, string>;
+    };
+    expect(root.scripts.dev).toBe("node scripts/dev.mjs");
+    expect(root.scripts["dev:worker"]).toBe("npm run dev --workspace apps/worker");
+    for (const [name, script] of Object.entries(root.scripts)) {
+      if (name.startsWith("build") || name.startsWith("deploy")) expect(script, name).not.toContain("DEV_MODE");
+    }
+    const launcher = readFileSync(new URL("../../../scripts/dev.mjs", import.meta.url).pathname, "utf-8");
+    expect(launcher).toContain('["run", "dev", "--workspace", "apps/worker"]');
+    expect(launcher).not.toMatch(/deploy|build/);
+  });
 });

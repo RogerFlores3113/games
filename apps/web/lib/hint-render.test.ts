@@ -16,7 +16,17 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CardFacts } from "./hanabi-visual-logic";
-import { OwnHintIndicator, TeammateHintIndicator } from "../components/hanabi/HintIndicator";
+import {
+  boxTouchesDisc,
+  clueGlyphChipsFor,
+  FACE_GLYPH_SIZES,
+  type FaceKeepClear,
+  hintGlyphSizeFor,
+  numeralChipBox,
+  OwnHintIndicator,
+  TeammateHintIndicator,
+} from "../components/hanabi/HintIndicator";
+import { burstKeepClearFor } from "./suit-visuals";
 
 const SOURCE_PATH = fileURLToPath(new URL("../components/hanabi/HintIndicator.tsx", import.meta.url));
 const source = readFileSync(SOURCE_PATH, "utf-8");
@@ -223,5 +233,146 @@ describe("hint-render", () => {
       .join("\n");
     const hexMatches = withoutComments.match(/#[0-9A-Fa-f]{3,8}/g) ?? [];
     expect(hexMatches.length).toBe(0);
+  });
+});
+
+// 2026-12 polish pass (visual/accessibility review): the colourblind-safe
+// glyph that rides with a colour clue was 12px at 35% opacity, so a
+// red-green colourblind player effectively read the ring hue alone.
+describe("hint colour glyph legibility", () => {
+  it("renders the clued colour's glyph at full opacity on a dark chip, sized to the card", () => {
+    const markup = renderToStaticMarkup(
+      createElement(OwnHintIndicator, { facts: COLOR_ONLY, visible: true, width: 88, height: 100, testId: "hint-glyph-1" }),
+    );
+    expect(markup).toContain('data-testid="hint-color-glyphs"');
+    expect(markup).not.toMatch(/data-testid="hint-color-glyphs"[^>]*opacity/);
+    expect(markup).toMatch(/data-testid="hint-color-glyphs"[^>]*background-color:var\(--color-bg\)/);
+    expect(markup).toContain(`width="${hintGlyphSizeFor(88, 1)}"`);
+    // Still no suit-identity marker on the glyph (D-15).
+    expect(markup).not.toContain("data-glyph");
+  });
+
+  it("a number-only clue renders no glyph chip", () => {
+    const markup = renderToStaticMarkup(
+      createElement(OwnHintIndicator, { facts: NUMBER_ONLY, visible: true, width: 88, height: 100, testId: "hint-glyph-2" }),
+    );
+    expect(markup).not.toContain("hint-color-glyphs");
+  });
+
+  it("hintGlyphSizeFor: a fifth of the card width, never below 10px, and a row of glyphs fits inside the card", () => {
+    expect(hintGlyphSizeFor(88, 1)).toBe(18);
+    expect(hintGlyphSizeFor(64, 1)).toBe(13);
+    expect(hintGlyphSizeFor(20, 1)).toBe(10);
+    for (const width of [64, 88]) {
+      for (let count = 1; count <= 6; count += 1) {
+        const size = hintGlyphSizeFor(width, count);
+        expect(size).toBeGreaterThanOrEqual(10);
+        expect(size).toBeLessThanOrEqual(hintGlyphSizeFor(width, 1));
+        if (count <= 4) expect(count * size + (count - 1) * 2 + 12).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+});
+
+// Panel round 2 (visual #1): on a teammate's FACE-UP tile the glyph chip
+// covered rank bursts (the top-centre chip sat on rank 1-3 ray tips and,
+// with two or three glyphs, on rank 4/5's corner bursts). Burst count is
+// the face's only rank signal (owner, 06.1-07), so the chips now keep out
+// of every burst disc.
+describe("hint colour glyph chips on a face-up tile never cover a rank burst", () => {
+  // TeammateCard's 64x78 face, seen from the hint overlay, which sits inside
+  // the tile's 1px border.
+  const W = 64;
+  const H = 78;
+  const RANKS = [1, 2, 3, 4, 5] as const;
+  const COLORS = ["red", "yellow", "green", "blue", "white"] as const;
+
+  function faceFor(rank: (typeof RANKS)[number]): FaceKeepClear {
+    return { discs: burstKeepClearFor(rank, W, H, -1), width: W - 2, height: H - 2 };
+  }
+
+  function apart(a: { left: number; top: number; width: number; height: number }, b: typeof a): boolean {
+    return a.left + a.width <= b.left || b.left + b.width <= a.left || a.top + a.height <= b.top || b.top + b.height <= a.top;
+  }
+
+  for (const rank of RANKS) {
+    for (const count of [1, 2, 3]) {
+      for (const withNumeral of [false, true]) {
+        it(`rank ${rank}, ${count} glyph(s)${withNumeral ? " plus a number clue" : ""}: chips are inside the face, clear of every burst and of each other`, () => {
+          const face = faceFor(rank);
+          const avoid = withNumeral ? [numeralChipBox(W, H)] : [];
+          const chips = clueGlyphChipsFor(count, face, avoid);
+          expect(chips.reduce((sum, chip) => sum + chip.count, 0)).toBe(count);
+          for (const chip of chips) {
+            expect(chip.glyphSize).toBeGreaterThanOrEqual(8);
+            expect(chip.left).toBeGreaterThanOrEqual(0);
+            expect(chip.top).toBeGreaterThanOrEqual(0);
+            expect(chip.left + chip.width).toBeLessThanOrEqual(face.width);
+            expect(chip.top + chip.height).toBeLessThanOrEqual(face.height);
+            for (const disc of face.discs) expect(boxTouchesDisc(chip, disc)).toBe(false);
+            for (const box of avoid) expect(apart(chip, box)).toBe(true);
+          }
+          for (let i = 0; i < chips.length; i += 1) {
+            for (let j = i + 1; j < chips.length; j += 1) expect(apart(chips[i]!, chips[j]!)).toBe(true);
+          }
+        });
+      }
+    }
+  }
+
+  it("a single colour clue keeps the full 10px glyph on ranks 2-5; rank 1's tile-filling burst leaves room for 9px corners", () => {
+    for (const rank of [2, 3, 4, 5] as const) {
+      expect(clueGlyphChipsFor(1, faceFor(rank)).map((chip) => chip.glyphSize)).toEqual([FACE_GLYPH_SIZES[0]]);
+    }
+    expect(clueGlyphChipsFor(1, faceFor(1)).map((chip) => chip.glyphSize)).toEqual([FACE_GLYPH_SIZES[1]]);
+  });
+
+  it("four or five colours on one rainbow tile still render every glyph inside the face", () => {
+    for (const rank of RANKS) {
+      for (const count of [4, 5]) {
+        const face = faceFor(rank);
+        const chips = clueGlyphChipsFor(count, face);
+        expect(chips.reduce((sum, chip) => sum + chip.count, 0)).toBe(count);
+        for (const chip of chips) {
+          expect(chip.left + chip.width).toBeLessThanOrEqual(face.width);
+          expect(chip.top + chip.height).toBeLessThanOrEqual(face.height);
+        }
+      }
+    }
+  });
+
+  it("renders the placed chips on the teammate tile, and leaves the own-hand chip top-centre", () => {
+    const facts = factsFor({ positiveClues: COLORS.slice(0, 3).map((value) => ({ type: "color" as const, value })) });
+    const face = faceFor(5);
+    const teammate = renderToStaticMarkup(
+      createElement(TeammateHintIndicator, {
+        facts,
+        visible: true,
+        width: W,
+        height: H,
+        testId: "hint-face-1",
+        accumulate: true,
+        keepClear: face,
+      }),
+    );
+    const boxes = [...teammate.matchAll(/data-chip-box="(\d+),(\d+),(\d+),(\d+)"/g)].map((m) => ({
+      left: Number(m[1]),
+      top: Number(m[2]),
+      width: Number(m[3]),
+      height: Number(m[4]),
+    }));
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const box of boxes) {
+      for (const disc of face.discs) expect(boxTouchesDisc(box, disc)).toBe(false);
+    }
+    expect((teammate.match(/<svg/g) ?? []).length).toBe(3);
+    expect(teammate).not.toContain("translateX(-50%)");
+    expect(teammate).not.toContain("data-glyph");
+
+    const own = renderToStaticMarkup(
+      createElement(OwnHintIndicator, { facts, visible: true, width: 88, height: 100, testId: "hint-face-2", accumulate: true }),
+    );
+    expect(own).toContain("translateX(-50%)");
+    expect(own).not.toContain("data-chip-box");
   });
 });

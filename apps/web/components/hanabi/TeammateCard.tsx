@@ -1,11 +1,12 @@
-import type { CSSProperties } from "react";
+import { useContext, type CSSProperties } from "react";
 import type { Clue, HanabiCardView, HanabiView } from "@games/rules";
-import { colorClueOptionsFor } from "../../lib/hanabi-board-logic";
+import { clueTouchCountForTarget, clueTouchIdsForTarget, colorClueOptionsFor } from "../../lib/hanabi-board-logic";
 import { disabledReasonFor, type ActionContext } from "../../lib/hanabi-visual-logic";
 import { cluePulseColorFor, hintDisplayFor } from "../../lib/hanabi-hint-logic";
-import { SUIT_VISUALS } from "../../lib/suit-visuals";
+import { burstKeepClearFor, SUIT_VISUALS } from "../../lib/suit-visuals";
 import { DEFAULT_TILE_COLOR_CSS } from "../../lib/tile-color-pref";
-import { CluePopover } from "./CluePopover";
+import { CARD_LAYER } from "../../lib/hanabi-layers";
+import { CluePopover, CluePreviewContext } from "./CluePopover";
 import { FireworkCardBack, FireworkCardFace } from "./FireworkCard";
 import { TeammateHintIndicator } from "./HintIndicator";
 
@@ -44,6 +45,10 @@ const CARD_HEIGHT = 78;
 
 const DEFAULT_TILE_COLOR = DEFAULT_TILE_COLOR_CSS;
 
+/** The tile button's own border width (the face overflows it by this much
+ * on every side, centred by the button's flex box). */
+const TILE_BORDER_PX = 1;
+
 /**
  * D-08/D-09/D-12/D-13: a teammate's face-up card renders the owner-approved
  * firework burst face (burst count is the only rank signal — no corner
@@ -81,7 +86,7 @@ export function TeammateCard({
   // from the board beneath it — a downward drop-shadow. The Phase 6
   // luminosity frame this shadow used to compose with is deleted entirely;
   // border/box-shadow are now fixed, non-clue-driven constants.
-  const tileBorder = "1px solid var(--color-border)";
+  const tileBorder = `${TILE_BORDER_PX}px solid var(--color-border)`;
   const tileShadow = "0 2px 4px var(--color-tile-shadow)";
 
   // UAT gap 16 / D-05..D-08 (Phase 7, owner-confirmed 2026-09-18): a visible
@@ -125,6 +130,27 @@ export function TeammateCard({
   // more permissive of the two, so "openable" tracks it.
   const openable = !rankDisabled;
 
+  // Panel round 1 (clue touch preview): while one of this hand's popover
+  // choices is hovered/focused, every card that clue would touch — this
+  // one or a sibling — shows a dashed outline in the clue's colour. Drawn
+  // as an `outline` on the outer wrapper, outside the tile's own z-stack.
+  const previewApi = useContext(CluePreviewContext);
+  const preview = previewApi?.preview ?? null;
+  const previewColor = preview !== null && preview.cardIds.has(card.id) ? preview.color : null;
+  const previewed = previewColor !== null;
+
+  function handlePreview(clue: Clue | null) {
+    if (!previewApi) return;
+    if (clue === null) {
+      previewApi.setPreview(null);
+      return;
+    }
+    previewApi.setPreview({
+      cardIds: new Set(clueTouchIdsForTarget(game, seatId, clue)),
+      color: clue.type === "color" ? SUIT_VISUALS[clue.value].hueVar : "var(--color-clue-number)",
+    });
+  }
+
   function handleTileClick() {
     if (card.hidden) return;
     if (!open && !openable) return;
@@ -132,7 +158,12 @@ export function TeammateCard({
   }
 
   return (
-    <span data-clue-tile={card.id} className="relative inline-block">
+    <span
+      data-clue-tile={card.id}
+      data-clue-preview={previewed ? "true" : undefined}
+      className="relative inline-block rounded-md"
+      style={previewColor !== null ? { outline: `2px dashed ${previewColor}`, outlineOffset: 2 } : undefined}
+    >
       <button
         type="button"
         data-testid={`other-hand-card-${card.id}`}
@@ -148,7 +179,14 @@ export function TeammateCard({
           backgroundColor: "var(--color-surface)",
           border: tileBorder,
           boxShadow: tileShadow,
-          cursor: card.hidden ? "default" : "pointer",
+          // Panel round 1: a tile whose popover cannot open (not your turn,
+          // no clue tokens) no longer advertises a click it ignores — the
+          // affordance speaks for itself (UAT gap 15: no reason text).
+          cursor: card.hidden || (!open && !openable) ? "default" : "pointer",
+          // The tile is its own stacking context (lib/hanabi-layers.ts), so
+          // the art/tint/hint/pulse z-indexes below only order the tile's
+          // own layers and never paint over the board's overlays.
+          isolation: "isolate",
         }}
       >
         {!card.hidden ? (
@@ -167,7 +205,7 @@ export function TeammateCard({
           // `inline-flex` (matching every other FireworkCardFace/Back call
           // site in Table.tsx/DiscardOverlay.tsx, which never had this bug)
           // makes the card the flex item directly, with no baseline gap.
-          <span data-testid="card-identity" className="relative z-10 inline-flex">
+          <span data-testid="card-identity" className="relative inline-flex" style={{ zIndex: CARD_LAYER.art }}>
             <FireworkCardFace suit={card.suit} rank={card.rank} width={CARD_WIDTH} height={CARD_HEIGHT} exposeSuit />
             {/* WR-03: the rank is part of the accessible name ("Red 3") —
                 FireworkCardFace's exposeSuit-gated title/aria-label already
@@ -179,7 +217,7 @@ export function TeammateCard({
           // An unseated viewer (spectator-shaped RoomView, no seat of their
           // own) gets the neutral card back here in place of the burst face.
           // Same `inline-flex` fix as the face-up branch above (UAT gap 29).
-          <span className="relative z-10 inline-flex">
+          <span className="relative inline-flex" style={{ zIndex: CARD_LAYER.art }}>
             <FireworkCardBack width={CARD_WIDTH} height={CARD_HEIGHT} />
           </span>
         )}
@@ -195,12 +233,15 @@ export function TeammateCard({
             production FlyToLayer.tsx's fly-to-source-rect lookup) prefix-
             match that exact string to find the card's own tile element; a
             testid starting with it would silently double-match and corrupt
-            both. */}
+            both.
+            The hint overlay and the clue pulse below carry higher z-indexes
+            still (CARD_LAYER in lib/hanabi-layers.ts), so a teammate's clue
+            ring is drawn ON the card rather than hidden under its art. */}
         <span
           aria-hidden="true"
           data-testid={`tile-color-overlay-other-hand-card-${card.id}`}
           className="pointer-events-none absolute inset-0 rounded-md"
-          style={{ backgroundColor: tileColor, zIndex: 11 }}
+          style={{ backgroundColor: tileColor, zIndex: CARD_LAYER.tint }}
         />
 
         <TeammateHintIndicator
@@ -210,6 +251,20 @@ export function TeammateCard({
           height={CARD_HEIGHT}
           accumulate={accumulateHints}
           testId={`other-hand-card-${card.id}-hints`}
+          // Panel round 2 (visual #1): on a face-up tile the glyph chips
+          // keep clear of the rank bursts (the face's only rank signal).
+          // This overlay's origin is inside the tile's 1px border while the
+          // face starts at the border's outer edge, so the face's discs and
+          // visible box are shifted into the overlay's coordinates.
+          keepClear={
+            card.hidden
+              ? undefined
+              : {
+                  discs: burstKeepClearFor(card.rank, CARD_WIDTH, CARD_HEIGHT, -TILE_BORDER_PX),
+                  width: CARD_WIDTH - 2 * TILE_BORDER_PX,
+                  height: CARD_HEIGHT - 2 * TILE_BORDER_PX,
+                }
+          }
         />
 
         {justClued && (
@@ -217,7 +272,7 @@ export function TeammateCard({
             aria-hidden="true"
             data-testid={`clue-pulse-other-hand-card-${card.id}`}
             className="anim-clue-touch pointer-events-none absolute inset-0 rounded-md"
-            style={{ "--clue-pulse-color": cluePulseColorFor(card.facts) } as CSSProperties}
+            style={{ "--clue-pulse-color": cluePulseColorFor(card.facts), zIndex: CARD_LAYER.pulse } as CSSProperties}
           />
         )}
       </button>
@@ -232,6 +287,9 @@ export function TeammateCard({
           colorOffered={colorOffered}
           onGiveColor={(value) => onGiveClue({ type: "color", value })}
           onGiveRank={() => onGiveClue({ type: "rank", value: card.rank })}
+          touchCountFor={(clue) => clueTouchCountForTarget(game, seatId, clue)}
+          targetLabel={ctx.labelFor?.(seatId)}
+          onPreview={handlePreview}
         />
       )}
     </span>

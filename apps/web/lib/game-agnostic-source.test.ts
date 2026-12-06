@@ -102,6 +102,7 @@ const LANDING_FILES = [
   "app/[game]/start/page.tsx",
   "components/start/ClassicStart.tsx",
   "components/start/ExpeditionStart.tsx",
+  "components/start/FestivalStart.tsx",
   "components/start/use-create-room.ts",
 ];
 
