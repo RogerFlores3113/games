@@ -175,11 +175,18 @@ export function CluePopover({
     if (colorRow === null) return;
     const el = rootRef.current;
     if (el === null) return;
-    const rect = el.getBoundingClientRect();
+    const anchor = el.offsetParent ?? el.parentElement;
+    if (anchor === null) return;
+    // Measure where the popover would sit if centred, not where it sits now:
+    // judging the current position flips start/center on every re-render
+    // (a hover preview re-renders), moving the buttons under the pointer.
+    const anchorRect = anchor.getBoundingClientRect();
+    const width = el.getBoundingClientRect().width;
+    const centredLeft = anchorRect.left + anchorRect.width / 2 - width / 2;
     const viewportWidth = document.documentElement.clientWidth;
-    if (rect.left < 0) {
+    if (centredLeft < 0) {
       setAlign("start");
-    } else if (rect.right > viewportWidth) {
+    } else if (centredLeft + width > viewportWidth) {
       setAlign("end");
     } else {
       setAlign("center");

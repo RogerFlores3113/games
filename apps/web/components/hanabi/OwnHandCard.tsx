@@ -180,7 +180,7 @@ export function OwnHandCard({
       onPointerDown={onPointerDown}
       onKeyDown={handleKeyDown}
       className={
-        "relative inline-flex flex-col items-center justify-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] disabled:cursor-not-allowed" +
+        "relative inline-flex align-top flex-col items-center justify-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] disabled:cursor-not-allowed" +
         (dragging ? " cursor-grabbing" : " cursor-grab") +
         (dragging ? "" : " drag-snap") +
         (sending ? " card-sending" : "") +
